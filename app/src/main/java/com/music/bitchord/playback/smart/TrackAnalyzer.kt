@@ -1052,6 +1052,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
 
         val samples = pcm.samples ?: return Structural(null) // fork: resampled while decoding (null as the resample's null was)
         com.music.bitchord.playback.smart.automixv2.ForkV2EvidenceStore.measure(context.filesDir, trackId, samples, structRate) // fork: Automix v2's whole-song evidence from this same buffer
+        com.music.bitchord.playback.smart.automixv2.ForkAppleAnalysisStore.check(trackId, samples, structRate, effectiveDuration) // fork: Apple's beats checked against this copy's onsets (apple-analysis.md rules 3-4)
 
         return Structural(TrackFeatures.analyze(samples, effectiveDuration))
     }
@@ -1064,6 +1065,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
      */
     private fun analyze(trackId: String, uri: Uri, durationSeconds: Double): WholeTrack {
         val copy = copyToRead(trackId, uri, durationSeconds) ?: return WholeTrack(null)
+        com.music.bitchord.playback.smart.automixv2.ForkAppleAnalysisStore.prefetch(trackId) // fork: Apple's analysis looked up alongside the decode (apple-analysis.md rule 2)
         // Recorded before the outcome is known, because what this gates is
         // whether a *written-off* track is worth reopening, and the answer is
         // only ever "yes" for a copy that has not been read yet. Recording it on
@@ -1121,6 +1123,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         // here is a whole extra pass of both models.
         val headEnd = minOf(effectiveDuration, HEAD_MODEL_WINDOWS * span - (HEAD_MODEL_WINDOWS - 1) * WINDOW_OVERLAP_SECONDS)
         val tailStart = max(0.0, effectiveDuration - (TAIL_MODEL_WINDOWS * span - (TAIL_MODEL_WINDOWS - 1) * WINDOW_OVERLAP_SECONDS))
+        val forkApple = com.music.bitchord.playback.smart.automixv2.ForkAppleAnalysisStore.take(trackId, effectiveDuration, modelWindows(headEnd, tailStart, effectiveDuration, span)) // fork: Apple's beats and vocals in place of both models (apple-analysis.md rule 5)
         val regions = ArrayList<Region>()
         for ((from, to) in modelWindows(headEnd, tailStart, effectiveDuration, span)) {
             // Checked between windows: an abort leaves a window missing, which
@@ -1129,14 +1132,14 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
             // standing in. A result assembled out of a half-finished analysis
             // is worse than none.
             if (stopped) return WholeTrack(null)
-            region(openSource, from, to, features, withBeats = false)?.let(regions::add) // fork: withBeats = false (the beats run over ForkBeatSpans' spans below)
+            region(openSource, from, to, features, withBeats = false, forkVocals = forkApple == null)?.let(regions::add) // fork: withBeats = false (the beats run over ForkBeatSpans' spans below); no vocal model when Apple's mask is used
         }
         if (stopped) return WholeTrack(null)
 
         // fork: Beat This! over one 59 s span at each end, as the Morphe phone's analyser (ForkBeatSpans); was seamBeats(regions)
         val (headSpan, tailSpan) = ForkBeatSpans.spans(effectiveDuration)
-        val headSide = forkBeatSpan(openSource, headSpan)
-        val tailSide = if (tailSpan == null) headSide else forkBeatSpan(openSource, tailSpan)
+        val headSide = if (forkApple != null) forkApple.headSide else forkBeatSpan(openSource, headSpan) // fork: Apple's beat track when its analysis is used
+        val tailSide = if (forkApple != null) forkApple.tailSide else if (tailSpan == null) headSide else forkBeatSpan(openSource, tailSpan) // fork: Apple's
         if (stopped) return WholeTrack(null)
         val headGrid = headSide?.toGrid()
         val tailGrid = tailSide?.toGrid()
@@ -1193,7 +1196,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
                 vocalProbability = features.vocalProbability,
                 headBeats = headSide,
                 tailBeats = tailSide,
-                vocalWindows = regions.mapNotNull { it.vocalWindow },
+                vocalWindows = forkApple?.vocalWindows ?: regions.mapNotNull { it.vocalWindow }, // fork: Apple's vocal mask when its analysis is used
                 levelWindows = regions.mapNotNull { it.levelWindow },
             ),
         )
@@ -1342,6 +1345,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         features: TrackFeatures.Features?,
         deriveFeatures: Boolean = false,
         withBeats: Boolean = true, // fork
+        forkVocals: Boolean = true, // fork: false when Apple's vocal mask replaces the model (ForkAppleAnalysisStore)
     ): Region? {
         val decoded = openSource()?.use { AudioDecoder.decodeRegionStereo(it, startSeconds, endSeconds) { stopped } }
             ?: run {
@@ -1370,7 +1374,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         // process was dying. Same reasoning [derived] already had, one level further out.
         val inputs = regionInputs(stereo, seconds, deriveFeatures)
 
-        val vocalValues = if (features != null) vocalValues(stereo) else null
+        val vocalValues = if (features != null && forkVocals) vocalValues(stereo) else null // fork: && forkVocals
         return Region(
             grid = inputs.forModel?.takeIf { withBeats }?.let { tracker.track(it, offsetSeconds = actualStart) }, // fork: takeIf { withBeats }
             vocalMask = if (features != null && vocalValues != null) vocalMask(vocalValues, features, actualStart) else null,

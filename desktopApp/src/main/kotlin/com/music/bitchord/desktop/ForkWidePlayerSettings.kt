@@ -42,6 +42,7 @@ internal object ForkWidePlayerSettings {
         Triple(ForkWideLayout.Classic, "Classic", "Cover and controls side by side in the middle"),
         Triple(ForkWideLayout.Halves, "Halves", "Cover centred in the left half, controls in the right half"),
         Triple(ForkWideLayout.HalvesSmallCover, "Halves, smaller cover", "As Halves, with a smaller cover"),
+        Triple(ForkWideLayout.Centered, "Centered", "Cover and controls stacked in the middle; lyrics and queue open beside them"),
     )
 
     /** Called at start, before the player is drawn. */

@@ -258,6 +258,7 @@ private val PlaceholderView = MixTransitionView(
 /** The popup's body: the outgoing track, both decks, the incoming track. */
 @Composable
 internal fun MixViewContent(view: MixTransitionView, progress: State<Float>, live: Boolean = true) {
+    if (forkEditorCard(view, progress, live)) return // fork: Automix v2's plan drawn and edited in the editor's card (ForkTransitionEditor, editor.md §14)
     val sweep = rememberSkeletonSweep(
         view.outgoing.analysing || view.incoming.analysing || view.outgoing.decoding || view.incoming.decoding,
     )
@@ -421,7 +422,6 @@ private fun DeckNumbers(deck: MixDeck) {
 private fun MixDecks(view: MixTransitionView, progress: State<Float>, live: Boolean, sweep: State<Float>) {
     val outColors = rememberWaveColors(view.outgoing.artworkUrl)
     val inColors = rememberWaveColors(view.incoming.artworkUrl)
-    if (forkEditorDecks(view, progress, live, listOf(outColors.low, outColors.mid, outColors.high), listOf(inColors.low, inColors.mid, inColors.high))) return // fork: Automix v2's plan drawn and edited (ForkTransitionEditor)
     val pending = view.outgoing.analysing || view.incoming.analysing
     BoxWithConstraints(
         modifier = Modifier

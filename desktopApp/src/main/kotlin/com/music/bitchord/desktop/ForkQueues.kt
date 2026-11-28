@@ -5,8 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -29,6 +27,7 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.navidrome.NavidromePlatform
 import com.music.bitchord.data.navidrome.NavidromeRepository
 import com.music.bitchord.data.navidrome.NavidromeSettings
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import com.music.bitchord.playback.QueueTimeline.asQueueEntry
 import java.io.File
 import java.nio.file.Files
@@ -289,7 +288,7 @@ internal object ForkQueues {
 internal fun ForkSavedQueuesRow(onOpen: () -> Unit) {
     val saved by ForkQueues.saved.collectAsState()
     DesktopMenuRow(
-        icon = Icons.AutoMirrored.Rounded.QueueMusic,
+        icon = DesktopIcons.Player.QueueMusic,
         label = ForkQueues.TITLE,
         value = saved.size.takeIf { it > 0 }?.toString().orEmpty(),
         onClick = onOpen,

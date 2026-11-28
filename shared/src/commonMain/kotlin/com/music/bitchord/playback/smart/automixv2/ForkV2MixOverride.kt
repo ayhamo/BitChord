@@ -283,8 +283,8 @@ class ForkV2MixOverride {
         const val DRAW = "draw"
 
         /** Unlocked overrides kept (oldest saved first out); locked ones have a cap of their own. */
-        const val MAX_UNLOCKED = 300
-        const val MAX_LOCKED = 300
+        const val MAX_UNLOCKED = 500
+        const val MAX_LOCKED = 500
 
         internal const val CUT_DB = ForkV2Planner.BASS_CUT_DB
         internal const val LP_CLOSED = 400.0

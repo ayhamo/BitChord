@@ -1,12 +1,11 @@
 package com.music.bitchord.desktop
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.runtime.Composable
 import com.music.bitchord.data.DebugLog
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -111,7 +110,7 @@ internal object ForkCopyLog {
  */
 @Composable
 internal fun ForkCopyLogRow(song: Song, onDismiss: () -> Unit) {
-    DesktopMenuRow(Icons.Rounded.BugReport, DesktopStrings["copy_log", "Copy log"]) {
+    DesktopMenuRow(DesktopIcons.Settings.Bug, DesktopStrings["copy_log", "Copy log"]) {
         ForkCopyLog.copy(song)
         onDismiss()
     }

@@ -141,7 +141,10 @@ internal fun forkCanvases(raw: CanvasArtwork?, phoneWidth: Boolean, windowWidth:
     val folded = raw != null && shown != null && raw.source.fillsPhone && shown.url == raw.sleeveUrl
     val sleeve = forkSteadyClip(last.clip, shown, folded)
     SideEffect { last.clip = sleeve } // after a commit: an abandoned composition leaves it alone
-    return sleeve to raw?.takeIf { backdrops && it.source.fillsPhone }
+    // The PC's Centered layout has no free half for the backdrop clip: it would sit behind the
+    // centred cover and controls, so there the clip plays in the sleeve only (ForkCenteredPlayer).
+    val centered = forkWidePlayer && ForkWidePlayer.layout.collectAsStateWithLifecycle().value == ForkWideLayout.Centered
+    return sleeve to raw?.takeIf { backdrops && it.source.fillsPhone && !centered }
 }
 
 private fun CanvasArtwork?.forkInSleeve(backdropShown: Boolean): CanvasArtwork? = when {

@@ -29,9 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -73,6 +70,7 @@ import bitchord.desktopapp.generated.resources.logo_mark
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.HEADER_ART_PX
 import com.music.bitchord.data.model.ROW_ART_PX
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import com.music.bitchord.ui.player.MeshGradientBackground
 import com.music.bitchord.ui.player.MeshPalette
 import com.music.bitchord.ui.player.rememberArtworkColors
@@ -248,7 +246,7 @@ private fun StoryChrome(label: String, count: Int, current: Int, progress: Float
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.End) {
             Icon(
-                Icons.Rounded.Close,
+                DesktopIcons.Actions.Close,
                 contentDescription = ForkReplayText.t("close_replay", "Close Replay"),
                 tint = Color.White,
                 modifier = Modifier.size(30.dp).clip(CircleShape).clickable(onClick = onClose).padding(4.dp),
@@ -326,7 +324,7 @@ private fun StoryPage(
                 Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)).clickable { onShare(page) },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.IosShare, ForkReplayText.t("share_my_replay", "Share my Replay"), tint = Color.White, modifier = Modifier.size(20.dp))
+                Icon(DesktopIcons.Actions.Share, ForkReplayText.t("share_my_replay", "Share my Replay"), tint = Color.White, modifier = Modifier.size(20.dp))
             }
         }
     }

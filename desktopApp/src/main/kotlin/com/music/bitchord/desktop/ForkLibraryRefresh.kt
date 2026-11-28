@@ -5,8 +5,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -18,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import com.music.bitchord.ui.components.PAGE_GUTTER
 
 /**
@@ -136,7 +135,7 @@ internal fun ForkLibraryRefreshRow(bump: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TextButton(onClick = { ForkLibraryRefresh.request(quietly = false, bump = bump) }) {
-            Icon(Icons.Rounded.Refresh, null, Modifier.padding(end = 6.dp))
+            Icon(DesktopIcons.Actions.Refresh, null, Modifier.padding(end = 6.dp))
             Text(DesktopStrings["refresh_library", "Refresh"])
         }
     }
@@ -166,7 +165,7 @@ internal fun ForkSidebarPlaylistsRefresh() {
             modifier = Modifier.size(28.dp),
         ) {
             Icon(
-                Icons.Rounded.Refresh,
+                DesktopIcons.Actions.Refresh,
                 DesktopStrings["refresh_library", "Refresh"] + " (F5)",
                 tint = DesktopSecondary.copy(alpha = if (signedIn) 1f else 0.38f),
                 modifier = Modifier.size(16.dp),

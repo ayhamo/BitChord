@@ -92,7 +92,7 @@ class DesktopPlaybackEngine(
         DesktopLinuxAudioWatcher.ensureStarted()
         // fork: the Automix overview's picks per pair, and its Preview's jump (ForkMixPicks)
         ForkDesktopAutomixStyle.loadPairPicks()
-        com.music.bitchord.playback.smart.ForkMixPicks.seek = { seekTo(it) }
+        com.music.bitchord.playback.smart.ForkMixPicks.attach(seek = { seekTo(it) }, pause = { pause() })
         scope.launch {
             DesktopAudioDevices.changes.collect {
                 if (DesktopPlatform.isWindows) return@collect // its native side moves the stream itself

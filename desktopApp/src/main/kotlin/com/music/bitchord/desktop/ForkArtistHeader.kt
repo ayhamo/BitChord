@@ -121,6 +121,7 @@ internal fun ForkArtistArtSwitch() {
     val on by ForkArtistHeader.enabled.collectAsState()
     ForkMarked { SettingsToggle(ForkArtistHeader.TITLE, ForkArtistHeader.SUBTITLE, on, ForkArtistHeader::set) }
     ForkArtistVideoRows() // canvas.md 13.8: artist videos and their quality
+    ForkRevivedArtistSwitch() // Desktop Revived v1.10.1's artist page (ForkRevivedArtist)
 }
 
 /**
@@ -177,7 +178,7 @@ internal fun ForkAppleArtistArt.forMotion(plays: Boolean): ForkAppleArtistArt = 
  * behaviour, as the owner asked.
  */
 @Composable
-private fun ForkArtistMotion(url: String, modifier: Modifier) {
+internal fun ForkArtistMotion(url: String, modifier: Modifier) {
     // canvas.md 13.8: the rendition "Artist video quality" picks from Apple's HLS master list.
     val quality by com.music.bitchord.data.canvas.ForkCanvasSettings.artistVideoQuality.collectAsState()
     val playUrl by produceState<String?>(null, url, quality) {
@@ -229,7 +230,7 @@ internal fun Modifier.forkAppleTint(art: ForkAppleArtistArt?): Modifier =
 
 /** An image with nothing drawn until it has loaded, so what is under it shows meanwhile. */
 @Composable
-private fun ForkLoadedImage(url: String?, modifier: Modifier, contentScale: ContentScale, contentDescription: String? = null): Boolean {
+internal fun ForkLoadedImage(url: String?, modifier: Modifier, contentScale: ContentScale, contentDescription: String? = null): Boolean {
     val bitmap by produceState<ImageBitmap?>(null, url) {
         value = withContext(Dispatchers.IO) { DesktopArtworkCache.load(url) }
     }

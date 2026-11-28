@@ -2041,6 +2041,7 @@ private fun BitChordApp(
     val addSongsToQueue: (List<Song>) -> Unit = { songs -> queueSongs(songs, false) }
     val playSongsNext: (List<Song>) -> Unit = { songs -> queueSongs(songs, true) }
     com.music.bitchord.fork.ForkMixQueuePhone(controller, play) // fork: a mix file's "Play these mixes" queues through this controller
+    com.music.bitchord.fork.ForkBestMixQueuePhone(controller) // fork: Best Mix order moves this controller's entries (best-mix.md rule 7)
 
     // ---- Links from outside the app ----
 
@@ -5940,6 +5941,7 @@ private fun BitChordApp(
             var passwordInput by remember { mutableStateOf("") }
             var lastfmError by remember { mutableStateOf<String?>(null) }
             var lastfmLoading by remember { mutableStateOf(false) }
+            val forkLastfmKey = com.music.bitchord.fork.rememberForkLastfmKey() // fork: the listener's own key on a build without one
             LastfmLoginAlert(
                 hazeState = hazeState,
                 usernameInput = usernameInput,
@@ -5953,6 +5955,7 @@ private fun BitChordApp(
                     lastfmError = null
                     scope.launch {
                         try {
+                            forkLastfmKey.save() // fork (ForkLastfmKey)
                             LastFM.initialize(
                                 apiKey = AppSettings.lastfmApiKey.value,
                                 secret = AppSettings.lastfmSecret.value,
@@ -5975,6 +5978,7 @@ private fun BitChordApp(
                     }
                 },
                 onDismiss = { if (!lastfmLoading) showLastfmLogin = false },
+                forkKey = forkLastfmKey, // fork
             )
         }
 

@@ -1,9 +1,5 @@
 package com.music.bitchord.desktop
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -22,6 +18,7 @@ import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.LibraryState
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.navidrome.NavidromeSettings
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import com.music.bitchord.ui.icons.BitChordIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -83,7 +80,7 @@ internal fun ForkPinMenuItem(browseId: String, type: BrowseType, onDone: () -> U
     val isPinned = browseId in pinned
     DropdownMenuItem(
         text = { Text(if (isPinned) DesktopStrings["unpin", "Unpin"] else DesktopStrings["pin", "Pin"]) },
-        leadingIcon = { Icon(Icons.Rounded.PushPin, null) },
+        leadingIcon = { Icon(DesktopIcons.Actions.Pin, null) },
         onClick = {
             onDone()
             if (!ForkPins.toggle(browseId)) {
@@ -248,7 +245,7 @@ internal fun ForkRemoveRows(song: Song, onDismiss: () -> Unit) {
     val scope = forkMenuScope
     val inCache by produceState(false, song.videoId) { value = withContext(Dispatchers.IO) { ForkSongCache.holds(song) } }
     if (inCache) {
-        DesktopMenuRow(Icons.Rounded.Delete, DesktopStrings["remove_from_cache", "Remove from cache"]) {
+        DesktopMenuRow(DesktopIcons.Actions.Delete, DesktopStrings["remove_from_cache", "Remove from cache"]) {
             onDismiss()
             scope.launch(Dispatchers.IO) {
                 if (ForkSongCache.remove(song) > 0) ForkNotice.show(DesktopStrings["removed_from_cache", "Removed from the song cache"])
@@ -257,7 +254,7 @@ internal fun ForkRemoveRows(song: Song, onDismiss: () -> Unit) {
     }
     val token = song.feedbackToken?.takeIf { LocalForkFromHistory.current }
     if (token != null) {
-        DesktopMenuRow(Icons.Rounded.History, DesktopStrings["remove_from_history", "Remove from history"]) {
+        DesktopMenuRow(DesktopIcons.Settings.History, DesktopStrings["remove_from_history", "Remove from history"]) {
             onDismiss()
             scope.launch {
                 if (!ForkHistoryRemoval.remove(token)) {

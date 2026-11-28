@@ -477,6 +477,7 @@ private fun HomeTitle(
     replayYear: ReplayYearBadge? = null,
     modifier: Modifier = Modifier,
 ) {
+    if (com.music.bitchord.ui.components.LocalForkPcLook.current) return com.music.bitchord.ui.components.ForkPcPageTitle(title, modifier) // fork: Revived's "Home" heading on the PC, no wordmark (ForkPcLook.kt)
     val style = MaterialTheme.typography.displayLarge
     val logoHeight = with(LocalDensity.current) { (style.fontSize * LOGO_TO_FONT).toDp() }
     Column(modifier = modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp)) {
@@ -536,7 +537,7 @@ internal fun SectionHeader(title: String, subtitle: String = "", onShowAll: (() 
         Column(Modifier.weight(1f)) {
             Text(
                 text = displayTitle,
-                style = MaterialTheme.typography.titleMedium,
+                style = com.music.bitchord.ui.components.forkPcHeading(MaterialTheme.typography.titleMedium), // fork: titleLarge on the PC (ForkPcLook.kt)
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

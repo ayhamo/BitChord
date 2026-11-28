@@ -33,6 +33,7 @@ fun main() {
     ForkPortable.absolutePaths() // fork: a portable folder named outside the ANSI code page gets relative paths (BitChord.c)
     ForkSingleInstance.claimOrExit() // fork: a second start shows the running window and exits
     ForkPortable.install() // fork: the portable folder's own settings store, before anything reads one
+    ForkSettingsReset.applyPending() // fork: a reset confirmed before the restart (Revived v1.10.1), before anything reads a setting
     // Before any WebView exists, so the sign-in window can start over with an empty jar.
     DesktopWebCookies.install()
     DesktopWindowVisibility.install()
@@ -73,6 +74,7 @@ fun main() {
     ForkDebugBridge.install() // fork: test door, off unless asked for
     ForkNavidrome.install() // fork
     ForkPlaylistSync.install() // fork: "Keep playlists updated"
+    ForkSpotifyWebPc.install() // fork: Spotify Web API sync timer (ForkSpotifyWebPc)
     ForkPaxSenixKey.install() // fork: the PaxSenix API key, before any lyrics are asked for
     // fork: the Apple Music token backup's store (ForkAppleTokenBackup); "token" in the key keeps it out of backups
     com.music.bitchord.data.canvas.ForkAppleTokenBackup.store = object : com.music.bitchord.data.canvas.ForkAppleTokenBackup.Store {
@@ -110,11 +112,12 @@ private fun desktopMain() = application {
             DesktopMacFrame.updateCornerRadius(maximized)
         }
     }
+    ForkPip.HostWindow() // fork: the picture-in-picture window, beside the main Window so hiding main does not stop it (ForkPip)
     Window(
         onCloseRequest = { if (DesktopWindowVisibility.onCloseRequest()) { ForkSingleInstance.release(); exitApplication() } }, // fork: release() — a start made while quitting no longer hands over to this window
-        visible = visible,
+        visible = visible && !ForkPip.hidesMain, // fork: was visible; put away while the picture-in-picture window stands in for it (ForkPip)
         title = "BitChord",
-        icon = painterResource(Res.drawable.logo),
+        icon = painterResource(ForkAppIconSettings.windowIcon()), // fork: was Res.drawable.logo; Appearance > App icon (ForkAppIcon, Revived v1.10.1)
         state = state,
         // No system title bar on Windows, where the application draws its own instead — see
         // [DesktopWindowChrome].
@@ -162,6 +165,7 @@ private fun desktopMain() = application {
             )
             if (DesktopPlatform.isWindows && DesktopWindowsFrame.install("BitChord")) {
                 DesktopWindowBackdrop.apply()
+                ForkNativeCaption.attach(composeWindow) // fork: snap layouts on the Maximize dot; after install, above its frame procedure
             } else if (DesktopPlatform.isMac && DesktopMacFrame.install(composeWindow)) {
                 DesktopWindowBackdrop.apply()
             }
@@ -210,7 +214,7 @@ private fun desktopMain() = application {
             com.music.bitchord.ui.LocalForkLyricsOnScreen provides ForkLyricsUnfocused.provided(visible, state.isMinimized), // fork: lyrics may keep moving unfocused (ForkLyricsUnfocused)
         ) {
             ForkFirstFrameProbe() // fork: logs the first frame, and lets deferred start-up work go (ForkStartup)
-            BitChordDesktopApp()
+            ForkFlyoutHost { BitChordDesktopApp() } // fork: was BitChordDesktopApp(); the window's Escape stack and focus restore (ForkFlyoutHost)
         }
     }
 }

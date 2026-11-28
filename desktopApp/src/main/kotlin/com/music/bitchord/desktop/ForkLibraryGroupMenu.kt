@@ -1,17 +1,12 @@
 package com.music.bitchord.desktop
 
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -66,7 +61,7 @@ internal fun ForkGroupMenuHost(
 @Composable
 internal fun ForkGroupMoreButton(onClick: () -> Unit) {
     IconButton(onClick = onClick, modifier = Modifier.size(34.dp)) {
-        Icon(Icons.Rounded.MoreHoriz, DesktopStrings["more", "More"], tint = DesktopSecondary)
+        Icon(DesktopIcons.Actions.More, DesktopStrings["more", "More"], tint = DesktopSecondary)
     }
 }
 
@@ -80,7 +75,7 @@ private fun ForkGroupMenuRows(menu: ForkGroupMenu, group: Pair<String, List<Song
         onDismiss()
         action()
     }
-    DropdownMenu(expanded = true, onDismissRequest = onDismiss) {
+    ForkDropdownMenu(expanded = true, onDismissRequest = onDismiss) {
         DropdownMenuItem(
             text = { Text(DesktopStrings["play", "Play"]) },
             leadingIcon = { Icon(BitChordIcons.Play, null) },
@@ -94,12 +89,12 @@ private fun ForkGroupMenuRows(menu: ForkGroupMenu, group: Pair<String, List<Song
         )
         DropdownMenuItem(
             text = { Text(DesktopStrings["play_next", "Play next"]) },
-            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) },
+            leadingIcon = { Icon(DesktopIcons.Actions.PlayNext, null) },
             onClick = act { ForkCollectionActions.queue(songs, next = true, source = source) },
         )
         DropdownMenuItem(
             text = { Text(DesktopStrings["add_to_queue", "Add to queue"]) },
-            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null) },
+            leadingIcon = { Icon(DesktopIcons.Actions.PlayLast, null) },
             onClick = act { ForkCollectionActions.queue(songs, next = false, source = source) },
         )
         DropdownMenuItem(
@@ -109,7 +104,7 @@ private fun ForkGroupMenuRows(menu: ForkGroupMenu, group: Pair<String, List<Song
                     else DesktopStrings["open_album", "Open album"],
                 )
             },
-            leadingIcon = { Icon(Icons.Rounded.LibraryMusic, null) },
+            leadingIcon = { Icon(DesktopIcons.Status.LibraryMusic, null) },
             onClick = act { menu.onOpen(group) },
         )
         if (menu.deletable && window != null) {

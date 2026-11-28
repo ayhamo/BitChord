@@ -56,6 +56,7 @@ internal fun DesktopTitleBar() {
     ) {
         Box(Modifier.fillMaxSize()) {
             DesktopWindowButtons(Modifier.align(Alignment.CenterStart))
+            ForkWindowsCaptionButtons(ForkCaptionPlace.TITLE_BAR, Modifier.align(Alignment.CenterEnd)) // fork: the Windows-style buttons at the bar's end (ForkWindowButtons)
         }
     }
 }
@@ -114,6 +115,7 @@ internal fun DesktopTitleBarDragArea(
 @Composable
 internal fun DesktopWindowButtons(modifier: Modifier = Modifier) {
     if (!DesktopPlatform.drawsOwnWindowFrame) return
+    if (!forkMacDotsShown()) return // fork: Appearance > Window buttons: Windows (ForkWindowButtons)
     val actions = LocalDesktopWindowActions.current ?: return
     val maximized by DesktopWindowMode.maximized.collectAsState()
     val windowInfo = androidx.compose.ui.platform.LocalWindowInfo.current
@@ -186,6 +188,7 @@ private fun MacCaptionButton(
         Modifier
             .size(CAPTION_TOUCH_SIZE)
             .hoverable(interaction)
+            .forkNativeCaption(label, interaction) // fork: Windows 11 snap layouts on the Maximize dot (ForkNativeCaption)
             // The arrow, not the hand: this is window furniture, and the pointer says so before the
             // click does.
             .pointerHoverIcon(PointerIcon.Default)

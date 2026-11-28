@@ -19,15 +19,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.IosShare
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -57,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import com.music.bitchord.ui.replay.InitialTile
 import com.music.bitchord.ui.replay.RankBadge
 import com.music.bitchord.ui.replay.ReplayCreditCard
@@ -92,7 +89,8 @@ internal fun ForkReplayPage(
     val genres = rememberForkReplayGenres(summary)
     val genresOn by ForkArtistGenres.enabled.collectAsState()
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
+        val listState = rememberLazyListState()
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize().forkScrollFade(listState), contentPadding = contentPadding) { // + Revived's scroll-edge fades
             item("heading") {
                 Column(Modifier.padding(horizontal = GUTTER)) {
                     Spacer(Modifier.height(28.dp))
@@ -135,7 +133,7 @@ internal fun ForkReplayPage(
                 }
             }
             item("open") {
-                ActionRow(Icons.Rounded.PlayArrow, ForkReplayText.t("play_your_replay", "Play your Replay")) {
+                ActionRow(DesktopIcons.Player.Play, ForkReplayText.t("play_your_replay", "Play your Replay")) {
                     ForkReplayUi.openStory(ForkStoryPage.INTRO)
                 }
             }
@@ -160,7 +158,7 @@ internal fun ForkReplayPage(
 
             item("habits") { Habits(summary) }
             item("share") {
-                ActionRow(Icons.Rounded.IosShare, ForkReplayText.t("share_my_replay", "Share my Replay")) {
+                ActionRow(DesktopIcons.Actions.Share, ForkReplayText.t("share_my_replay", "Share my Replay")) {
                     ForkReplayUi.openShare(null)
                 }
             }
@@ -313,7 +311,7 @@ private fun ActionRow(icon: ImageVector, label: String, onClick: () -> Unit) {
         Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(12.dp))
         Text(label, style = MaterialTheme.typography.titleMedium, color = Color.White, modifier = Modifier.weight(1f))
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(16.dp))
+        Icon(DesktopIcons.Navigation.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(16.dp))
     }
 }
 
@@ -334,20 +332,25 @@ private fun LazyListScope.chart(
             modifier = Modifier.padding(start = GUTTER, end = GUTTER, top = 8.dp, bottom = 10.dp),
         )
     }
-    items(rows, key = { "$key-${it.key}" }) { row -> ChartRow(row, circular) { onClick(row.rank - 1) } }
+    items(rows, key = { "$key-${it.key}" }) { row -> ChartRow(row, circular, playable = key == "songs") { onClick(row.rank - 1) } }
     item("$key-gap") { Spacer(Modifier.height(20.dp)) }
 }
 
 @Composable
-private fun ChartRow(row: DesktopReplayRow, circular: Boolean, onClick: () -> Unit) {
+private fun ChartRow(row: DesktopReplayRow, circular: Boolean, playable: Boolean, onClick: () -> Unit) {
     val shape = if (circular) CircleShape else RoundedCornerShape(6.dp)
+    // Revived's chart row: a faint fill and darkened art on hover (Play on a song), no ripple wash.
+    val hover = rememberForkRowHover()
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = GUTTER, vertical = 7.dp),
+        Modifier.fillMaxWidth()
+            .forkRowHoverFill(hover, corner = 8.dp)
+            .clickable(interactionSource = hover.interaction, indication = null, onClick = onClick)
+            .padding(horizontal = GUTTER, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RankBadge(row.rank, ForkReplayAccent)
         if (!row.artworkUrl.isNullOrBlank()) {
-            DesktopArtwork(row.artworkUrl, Modifier.size(48.dp).clip(shape), px = ROW_ART_PX)
+            ForkRowArtwork(row.artworkUrl, Modifier.size(48.dp).clip(shape), hovered = hover.hovered, px = ROW_ART_PX, play = playable, glyphSize = 20.dp)
         } else {
             InitialTile(row.title, 48.dp, shape)
         }
@@ -421,7 +424,7 @@ private fun Note(text: String, modifier: Modifier = Modifier) {
 @Composable
 private fun EmptyReplay(period: DesktopReplayPeriod) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 36.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(Icons.Rounded.Schedule, contentDescription = null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(44.dp))
+        Icon(DesktopIcons.Status.Schedule, contentDescription = null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(44.dp))
         Spacer(Modifier.height(16.dp))
         Text(
             ForkReplayText.t("not_enough_listening", "Not enough listening yet"),

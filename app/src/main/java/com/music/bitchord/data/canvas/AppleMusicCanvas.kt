@@ -419,6 +419,9 @@ object AppleMusicCanvas {
 
     private const val TOKEN_RETRY_MS = 30L * 60 * 1000
 
+    /** Fork: an authenticated amp-api read with the web player token, for Apple's audio analysis (ForkAppleAnalysisStore.ampGet). */
+    fun forkAmpGet(url: String): String? = token()?.let { get(url, it) }
+
     /**
      * An authenticated catalog read. A 401 means the token we picked out of
      * the bundle isn't the one this endpoint honours, so it is struck off and

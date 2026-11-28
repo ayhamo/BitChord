@@ -1,7 +1,5 @@
 package com.music.bitchord.desktop
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MusicVideo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -9,6 +7,7 @@ import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.navidrome.NavidromeRadio
 import com.music.bitchord.data.navidrome.NavidromeSettings
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import com.music.bitchord.playback.smart.ForkVersionAlignment
 import com.music.bitchord.ui.icons.BitChordIcons
 import kotlinx.coroutines.CoroutineScope
@@ -317,7 +316,7 @@ internal fun ForkVersionRow(song: Song, onDismiss: () -> Unit) {
     val audio = ForkVersionSwitch.isAudioVersion(song)
     val missing = ForkVersionSwitch.isMissing(song)
     DesktopMenuRow(
-        icon = if (audio) Icons.Rounded.MusicVideo else BitChordIcons.MusicNote,
+        icon = if (audio) DesktopIcons.Player.MusicVideo else BitChordIcons.MusicNote,
         label = when {
             missing && audio -> DesktopStrings["no_video_version", ForkVersionSwitch.NO_VIDEO]
             missing -> DesktopStrings["no_audio_version", ForkVersionSwitch.NO_AUDIO]

@@ -1,14 +1,13 @@
 package com.music.bitchord.desktop
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.navidrome.NavidromeRadio
 import com.music.bitchord.data.navidrome.NavidromeSettings
+import com.music.bitchord.desktop.forkicons.DesktopIcons
+import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.screens.LibraryLink
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -32,10 +31,30 @@ internal object ForkLibraryLinks {
         val user by NavidromeSettings.username.collectAsState()
         val offline by ForkOffline.offline.collectAsState()
         if (!NavidromeSettings.isConfigured(url, user)) return emptyList()
-        val library = link("Navidrome", "Your Navidrome library", NavidromeSettings.BROWSE_ID, Icons.Rounded.LibraryMusic)
-        val radio = link(ForkRadio.TITLE, "Radio stations from your Navidrome server", NavidromeRadio.PAGE_ID, Icons.Rounded.Radio)
+        val library = link("Navidrome", "Your Navidrome library", NavidromeSettings.BROWSE_ID, DesktopIcons.Status.LibraryMusic)
+        val radio = link(ForkRadio.TITLE, "Radio stations from your Navidrome server", NavidromeRadio.PAGE_ID, DesktopIcons.Player.StartRadio)
         return if (offline) listOf(library) else listOf(library, radio)
     }
+
+    /**
+     * Desktop Revived v1.10.1's History row (583f593f, "align Library shortcuts with sidebar"):
+     * Revived's Library shortcuts run in the sidebar's own order, History first, so the two lists
+     * read alike. Ours: History, Downloads, Local Music, (Cached songs), Navidrome, Internet radio,
+     * Spotify, as the sidebar has History, Downloads, Local Music, Navidrome. Opens the History page
+     * (DesktopApp's `openLibraryItem`); Revived's id.
+     */
+    const val HISTORY_ID = "local:history"
+
+    fun history(): LibraryLink = LibraryLink(
+        item = ShelfItem(
+            title = DesktopStrings["history", "History"],
+            subtitle = "Recently played tracks",
+            thumbnailUrl = null,
+            videoId = null,
+            browseId = HISTORY_ID,
+        ),
+        icon = BitChordIcons.Clock,
+    )
 
     /** True when [browseId] is one of these rows: the caller opens the Navidrome page. */
     fun opens(browseId: String): Boolean = when (browseId) {

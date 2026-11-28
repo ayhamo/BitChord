@@ -6,10 +6,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +22,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.data.ForkAddonUserAgents
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import com.music.bitchord.ui.icons.BitChordIcons
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -84,7 +81,7 @@ internal fun ForkAddonUserAgentRow(config: DesktopSourceConfig) {
                 .padding(vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Rounded.Language, contentDescription = null, tint = DesktopAccent, modifier = Modifier.size(14.dp))
+            Icon(DesktopIcons.Settings.Language, contentDescription = null, tint = DesktopAccent, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
             Text(
                 "User agent: ${active.label}",
@@ -97,12 +94,12 @@ internal fun ForkAddonUserAgentRow(config: DesktopSourceConfig) {
             Spacer(Modifier.width(2.dp))
             Icon(BitChordIcons.ChevronRight, contentDescription = "User agent", tint = DesktopAccent, modifier = Modifier.size(10.dp))
         }
-        DropdownMenu(expanded = open && config.enabled, onDismissRequest = { open = false }) {
+        ForkDropdownMenu(expanded = open && config.enabled, onDismissRequest = { open = false }) {
             ForkAddonUserAgents.presets.forEach { preset ->
                 DropdownMenuItem(
                     text = { Text(preset.label, maxLines = 1) },
                     trailingIcon = if (preset == active) {
-                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = DesktopAccent) }
+                        { Icon(DesktopIcons.Actions.Check, contentDescription = null, tint = DesktopAccent) }
                     } else {
                         null
                     },

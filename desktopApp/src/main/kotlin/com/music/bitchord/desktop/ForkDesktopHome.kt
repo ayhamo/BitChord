@@ -78,6 +78,10 @@ internal object ForkDesktopHome {
         val shown by ForkNavidromeSettings.homeShelves.collectAsState()
         val offline by ForkOffline.offline.collectAsState()
         val chip by com.music.bitchord.data.model.ForkHomeChips.selected.collectAsState()
+        // While YouTube's feed loads, last start's first page for this account (ForkDesktopHomeCache,
+        // Desktop Revived v1.10.1 DesktopHomeCache); filtered as the fresh feed is. Never on a chip's Home.
+        val saved by ForkDesktopHomeCache.cached.collectAsState()
+        val youtube = ForkContentPreferences.visible(remember(feed, saved, chip) { val page = saved; if (feed is UiState.Loading && chip == null && !page.isNullOrEmpty()) UiState.Success(page) else feed })
         // A YouTube chip's Home is YouTube's alone, as on YouTube Music (ForkHomeFeed.kt).
         val navidrome = remember(serverShelves, kept, shown, offline, chip) { if (chip != null) emptyList() else navidromeShelves(serverShelves, kept, shown, offline) }
         // Home is YouTube Music's own plus Top Picks, Find Your Mood and the server's rows (owner,
@@ -88,7 +92,7 @@ internal object ForkDesktopHome {
             ForkHome.navidromeShelves.value = navidrome.size
             ForkHome.spotifyShelves.value = tail.size
         }
-        return remember(feed, navidrome, tail) { ForkHomeShelves.merge(feed, navidrome, tail) }
+        return remember(youtube, navidrome, tail) { ForkHomeShelves.merge(youtube, navidrome, tail) }
     }
 
     /**

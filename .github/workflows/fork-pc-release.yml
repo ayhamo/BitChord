@@ -49,6 +49,11 @@ jobs:
       # media keys code needs MinGW headers newer than Ubuntu 24.04's.
       - name: build the zip
         id: build
+        # Last.fm's app key, as android.yml: empty when the fork has no such secret, and the app then
+        # asks the listener for their own (DesktopScrobbling.hasBuiltInLastFmKey).
+        env:
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
         run: |
           set -euo pipefail
           version=$(sed -n 's/.*bitchordVersionName"\] = "\(.*\)"/\1/p' build.gradle.kts)
@@ -58,7 +63,7 @@ jobs:
           mkdir out
           # The build number (ForkUpdater): the app offers a rebuild of the same version by it. Also
           # in the notes below as "Build: N", which is where the app reads a release's number.
-          docker run --rm -e BITCHORD_BUILD="$GITHUB_RUN_NUMBER" -v "$PWD:/work" -v "$PWD/out:/out" eclipse-temurin:21-jdk bash /work/docker/pc-build.sh
+          docker run --rm -e BITCHORD_BUILD="$GITHUB_RUN_NUMBER" -e LASTFM_API_KEY -e LASTFM_SECRET -v "$PWD:/work" -v "$PWD/out:/out" eclipse-temurin:21-jdk bash /work/docker/pc-build.sh
           sudo chown -R "$(id -u):$(id -g)" out
           # GitHub stores an uploaded file's space as a dot: the zip is listed, and downloads, as
           # BitChord.Portable.zip, so that is the name the sums give (`sha256sum -c` beside the download).

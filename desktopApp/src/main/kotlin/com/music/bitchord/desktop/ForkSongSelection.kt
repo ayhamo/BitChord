@@ -12,12 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.PlaylistAdd
-import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,6 +40,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -314,7 +309,7 @@ internal fun ForkSelectableRow(
         }
         if (selection.active) {
             Icon(
-                if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                if (selected) DesktopIcons.Actions.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                 contentDescription = if (selected) DesktopStrings["selected", "Selected"] else null,
                 tint = if (selected) DesktopAccent else DesktopSecondary,
                 modifier = Modifier.padding(horizontal = 10.dp).size(20.dp),
@@ -366,7 +361,7 @@ internal fun ForkSelectionBar(selection: ForkSongSelection?, songs: List<Song>, 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = { selection.selectAll(selection.shown) }, enabled = !selection.allShownSelected) {
-            Icon(Icons.Rounded.Check, DesktopStrings["select_all", "Select all"], modifier = Modifier.size(20.dp))
+            Icon(DesktopIcons.Actions.Check, DesktopStrings["select_all", "Select all"], modifier = Modifier.size(20.dp))
         }
         Text(
             "$count ${DesktopStrings["selected", "Selected"]}",
@@ -376,18 +371,18 @@ internal fun ForkSelectionBar(selection: ForkSongSelection?, songs: List<Song>, 
         val source = DesktopQueueSource(title, PlaybackSourceType.BROWSE)
         when (selection.kind) {
             ForkSongSelection.Kind.LOCAL -> {
-                SelectionAction(Icons.Rounded.PlaylistPlay, DesktopStrings["play_next", "Play next"], enabled[ForkSongSelection.Action.PLAY_NEXT] == true) {
+                SelectionAction(DesktopIcons.Actions.PlayNext, DesktopStrings["play_next", "Play next"], enabled[ForkSongSelection.Action.PLAY_NEXT] == true) {
                     ForkCollectionActions.queue(selection.take(songs), next = true, source = source)
                 }
-                SelectionAction(Icons.Rounded.PlaylistAdd, DesktopStrings["add_to_queue", "Add to queue"], enabled[ForkSongSelection.Action.ADD_TO_QUEUE] == true) {
+                SelectionAction(DesktopIcons.Actions.PlayLast, DesktopStrings["add_to_queue", "Add to queue"], enabled[ForkSongSelection.Action.ADD_TO_QUEUE] == true) {
                     ForkCollectionActions.queue(selection.take(songs), next = false, source = source)
                 }
             }
             ForkSongSelection.Kind.CACHED -> {
-                SelectionAction(Icons.Rounded.Download, DesktopStrings["download", "Download"], enabled[ForkSongSelection.Action.DOWNLOAD] == true) {
+                SelectionAction(DesktopIcons.Actions.Download, DesktopStrings["download", "Download"], enabled[ForkSongSelection.Action.DOWNLOAD] == true) {
                     window?.download?.invoke(selection.take(songs))
                 }
-                SelectionAction(Icons.Rounded.Delete, DesktopStrings["cached_song_remove", "Remove"], enabled[ForkSongSelection.Action.REMOVE_FROM_CACHE] == true, destructive = true) {
+                SelectionAction(DesktopIcons.Actions.Delete, DesktopStrings["cached_song_remove", "Remove"], enabled[ForkSongSelection.Action.REMOVE_FROM_CACHE] == true, destructive = true) {
                     val scope = window?.scope ?: return@SelectionAction // before take: the selection stays if nothing can run
                     val chosen = selection.take(songs)
                     scope.launch {
@@ -398,7 +393,7 @@ internal fun ForkSelectionBar(selection: ForkSongSelection?, songs: List<Song>, 
             }
             ForkSongSelection.Kind.DOWNLOADS -> {
                 SelectionAction(
-                    Icons.Rounded.Delete,
+                    DesktopIcons.Actions.Delete,
                     confirmDelete.label(count, DesktopStrings["delete", "Delete"]),
                     enabled[ForkSongSelection.Action.DELETE] == true,
                     destructive = true,

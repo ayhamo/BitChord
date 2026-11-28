@@ -119,6 +119,7 @@ object ForkSettings {
         readAutomix()
         // Automix v2's whole-song evidence, measured by TrackAnalyzer beside its analyses (ForkV2EvidenceStore).
         com.music.bitchord.playback.smart.automixv2.ForkV2EvidenceStore.install(context.filesDir)
+        ForkAppleAnalysisPhone.install(context) // Apple Music's analysis and Best Mix (apple-analysis.md, best-mix.md)
         com.music.bitchord.ui.theme.ForkSystemBars.mode.value = prefs.getString(KEY_SYSTEM_BARS, null)
             ?.let { saved -> com.music.bitchord.ui.theme.ForkSystemBars.Mode.entries.firstOrNull { it.name == saved } }
             ?: com.music.bitchord.ui.theme.ForkSystemBars.Mode.NONE

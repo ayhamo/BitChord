@@ -1,12 +1,11 @@
 package com.music.bitchord.desktop
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import java.awt.Desktop
 import java.nio.file.Files
 import java.nio.file.Path
@@ -31,7 +30,7 @@ internal fun ForkCacheFolderRow() {
     var failed by remember { mutableStateOf<String?>(null) }
     ForkMarked { // the PC's own row; the switch below is the phone's, so unmarked
         SettingsRow(
-            Icons.Rounded.FolderOpen,
+            DesktopIcons.Settings.Folder,
             DesktopStrings["d_song_cache_folder", "Song cache folder"],
             failed ?: folder.toString(),
         ) {

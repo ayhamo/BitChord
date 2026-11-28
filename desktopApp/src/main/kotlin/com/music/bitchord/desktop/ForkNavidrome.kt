@@ -113,6 +113,7 @@ internal object ForkNavidrome {
         ForkDesktopCanvasSources.install() // the canvas rulebook's saved lookups, the music-video loops' folder and switch
         ForkNavidromeSettings.install()
         ForkWidePlayerSettings.install() // the player's saved wide layout, before it is drawn
+        ForkExploreCardsSetting.install() // "Use old Explore cards", before Explore is drawn
         ForkPlayerEffects.install() // "Cover fade" and "Bass glow", before the player is drawn
         ForkLyricsSettingsDesktop.install() // the lyrics rulebook's settings and per-song offsets, before the player is drawn
         ForkNavidromeGenres.install()

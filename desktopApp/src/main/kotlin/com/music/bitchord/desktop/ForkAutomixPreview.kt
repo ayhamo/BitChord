@@ -1,13 +1,12 @@
 package com.music.bitchord.desktop
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.MixDeck
 import com.music.bitchord.data.settings.MixTransitionView
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import com.music.bitchord.playback.smart.TrackAnalysis
 import com.music.bitchord.playback.smart.TransitionPlan
 import com.music.bitchord.ui.player.MixViewRequest
@@ -134,7 +133,7 @@ internal class ForkMixPreview(
 internal fun ForkAutomixOverviewRow(onDismiss: () -> Unit) {
     val automix by DesktopPlayerSettings.smartFadeEnabled.collectAsState()
     if (!automix) return
-    DesktopMenuRow(Icons.Rounded.GraphicEq, DesktopStrings["automix_overview", "Automix overview"]) {
+    DesktopMenuRow(DesktopIcons.Audio.GraphicEq, DesktopStrings["automix_overview", "Automix overview"]) {
         onDismiss()
         MixViewRequest.open = true
     }

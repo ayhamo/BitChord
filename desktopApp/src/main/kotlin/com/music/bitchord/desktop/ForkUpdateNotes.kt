@@ -19,6 +19,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.halilibo.richtext.markdown.Markdown
 import com.halilibo.richtext.ui.RichTextStyle
+import com.halilibo.richtext.ui.string.RichTextStringStyle
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontFamily
 import com.halilibo.richtext.ui.material3.RichText
 
 /**
@@ -43,7 +47,7 @@ internal fun ForkUpdateNotes(version: String, current: String, notes: String?) {
                 // headings, bullets and `code` (fork-changelog.sh), which as plain text read as
                 // "### New in this build" with backticks round every name.
                 SelectionContainer {
-                    RichText(style = RichTextStyle.Default) { Markdown(text.trim()) }
+                    RichText(style = ForkNotesStyle) { Markdown(text.trim()) }
                 }
             }
         }
@@ -57,3 +61,13 @@ internal fun ForkUpdateNotes(version: String, current: String, notes: String?) {
         }
     }
 }
+
+/**
+ * The notes' `code` as a faint chip on the glass card. The renderer's default chip is light grey,
+ * made for a light dialog: on Revived's dark card the white text on it could hardly be read.
+ */
+private val ForkNotesStyle = RichTextStyle(
+    stringStyle = RichTextStringStyle(
+        codeStyle = SpanStyle(fontFamily = FontFamily.Monospace, background = Color.White.copy(alpha = 0.10f), color = DesktopForeground),
+    ),
+)

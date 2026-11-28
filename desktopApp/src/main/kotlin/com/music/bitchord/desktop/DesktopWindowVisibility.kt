@@ -56,6 +56,7 @@ internal object DesktopWindowVisibility {
 
     /** Brings the window back — from the Dock, tray menu, or the icon itself. */
     fun show() {
+        ForkPip.mainShown() // fork: the main window is back, so the picture-in-picture window steps aside
         _visible.value = true
         EventQueue.invokeLater {
             val win = windowRef?.get()
@@ -88,6 +89,7 @@ internal object DesktopWindowVisibility {
         // the app having broken rather than as it having been hidden.
         DesktopWindowMode.exit()
         _visible.value = false
+        ForkPip.onClosedToTray() // fork: "Switch to picture in picture when closing" (ForkPipSettings)
         DesktopTrackLog.log("window closed to the tray; playback continues")
         return false
     }

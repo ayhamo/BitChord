@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -45,6 +43,7 @@ import com.music.bitchord.data.SongInfoRepository
 import com.music.bitchord.data.compactCount
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.navidrome.NavidromeRadio
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 
 /**
  * Fork: the phone's Song Info dialog (`SongInfoDialog`) on the PC, opened from the song menu.
@@ -97,7 +96,7 @@ internal object ForkSongInfoDialog {
 @Composable
 internal fun ForkSongInfoRow(song: Song, onDismiss: () -> Unit) {
     if (NavidromeRadio.isRadio(song.videoId)) return
-    DesktopMenuRow(Icons.Rounded.Info, DesktopStrings["song_info", "Song info"]) {
+    DesktopMenuRow(DesktopIcons.Status.Info, DesktopStrings["song_info", "Song info"]) {
         ForkSongInfoDialog.open(song)
         onDismiss()
     }

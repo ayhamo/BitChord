@@ -463,6 +463,9 @@ internal object DesktopAppleMusicCanvas {
         com.music.bitchord.data.canvas.ForkAppleCanvasRules.isWebPlayerToken(jwt) // fork: the canvas rulebook's rule 3.1 (header kid WebPlayKid or payload iss AMPWebPlay), as the phone; was the payload's root_https_origin naming music.apple.com
 
     private const val TOKEN_RETRY_MS = 30L * 60 * 1000
+
+    /** Fork: an authenticated amp-api read with the web player token, for Apple's audio analysis (ForkAppleAnalysisStore.ampGet). */
+    internal fun forkAmpGet(url: String): String? = token()?.let { get(url, it) }
 }
 
 // ── Tidal ───────────────────────────────────────────────────────────────────

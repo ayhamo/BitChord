@@ -43,10 +43,12 @@ object ForkQueueChipsPhone {
      * transition armed and only appended rows are carried over at the handoff, so an edit then would come
      * back undone (or doubled) and could remove the very row being blended into. The tap is refused then,
      * as the service holds back its own queue edits (`QueueShuffle.isCrossfadeTransitioning`).
+     * [pause] is the session's own pause (its forwarding player), not the active ExoPlayer's: only the session's
+     * calls a mix off as the listener's pause does (playback.md "The queue during a mix" rule 5).
      */
-    fun attach(player: () -> ExoPlayer?, busy: () -> Boolean) {
-        // The Automix overview's Preview moves the playing song on the same active player (ForkMixPicks).
-        com.music.bitchord.playback.smart.ForkMixPicks.seek = { ms -> player()?.seekTo(ms) }
+    fun attach(player: () -> ExoPlayer?, busy: () -> Boolean, pause: () -> Unit) {
+        // The Automix overview's Preview moves the playing song on the same active player, and its ■ pauses (ForkMixPicks).
+        com.music.bitchord.playback.smart.ForkMixPicks.attach(seek = { ms -> player()?.seekTo(ms) }, pause = pause)
         ForkQueueChips.install { candidates, isCurrent ->
             withContext(Dispatchers.Main) {
                 val active = player() ?: return@withContext false
@@ -59,7 +61,7 @@ object ForkQueueChipsPhone {
     /** From `PlaybackService.onDestroy`. */
     fun detach() {
         ForkQueueChips.install(null)
-        com.music.bitchord.playback.smart.ForkMixPicks.seek = null
+        com.music.bitchord.playback.smart.ForkMixPicks.attach(null, null)
     }
 
     private fun replaceTail(player: Player, candidates: List<com.music.bitchord.data.model.Song>): Boolean {

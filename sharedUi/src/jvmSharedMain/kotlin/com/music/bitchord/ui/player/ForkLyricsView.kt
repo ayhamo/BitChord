@@ -193,6 +193,10 @@ internal fun forkLyricsForView(lines: List<LyricLine>?): List<LyricLine>? =
 internal fun forkPanelActiveRows(lines: List<LyricLine>, positionMs: Long): List<Int> =
     if (forkRealTimingSeen.value) activeLyricRows(lines, positionMs) else ForkLyricsRules.activeRows(lines, positionMs)
 
+/** §2.3: the rows the early highlight left that are still being sung (ForkLyricsRules.finishingRows); none with "real timing". */
+internal fun forkFinishingRows(lines: List<LyricLine>, positionMs: Long, active: List<Int>): List<Int> =
+    if (forkRealTimingSeen.value) emptyList() else ForkLyricsRules.finishingRows(lines, positionMs, active)
+
 /**
  * §4.3: following comes back on the button, a tap on a line, or the lyrics shown again, "not on a
  * timer". BitChord's two timers (600 ms after the active line is back on screen, 5 s after the

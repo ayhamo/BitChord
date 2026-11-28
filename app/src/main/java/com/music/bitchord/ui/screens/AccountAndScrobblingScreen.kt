@@ -140,6 +140,7 @@ fun AccountAndScrobblingScreen(
                 )
             }
         }
+        com.music.bitchord.fork.ForkSpotifySettings() // fork: Spotify Web API with the listener's own developer app
 
         SettingsGroup(
             header = stringResource(R.string.rich_presence),

@@ -485,7 +485,7 @@ private fun VolumeRow(routeKey: Any) {
 }
 
 private fun iconFor(device: AudioOutputDevice): ImageVector = when (device.kind) {
-    AudioOutputKind.PHONE -> Icons.Rounded.PhoneAndroid
+    AudioOutputKind.PHONE -> if (forkWidePlayer) Icons.Rounded.Speaker else Icons.Rounded.PhoneAndroid // fork: was PhoneAndroid; the PC's "System default" row (now PHONE, ForkAudioOutputLabels) keeps the speaker it had as OTHER
     AudioOutputKind.WIRED -> Icons.Rounded.Headphones
     AudioOutputKind.USB -> Icons.Rounded.Usb
     // The same reading the output pill draws — see AudioOutputDevice.form.

@@ -6,10 +6,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import com.music.bitchord.ui.icons.BitChordIcons
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -169,7 +166,7 @@ internal fun ForkAddonQualityRow(
                 .padding(vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Rounded.Tune, contentDescription = null, tint = DesktopAccent, modifier = Modifier.size(14.dp))
+            Icon(DesktopIcons.Settings.Tune, contentDescription = null, tint = DesktopAccent, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
             Text(
                 active.label,
@@ -182,12 +179,12 @@ internal fun ForkAddonQualityRow(
             Spacer(Modifier.width(2.dp))
             Icon(BitChordIcons.ChevronRight, contentDescription = DesktopStrings["audio_quality", "Audio quality"], tint = DesktopAccent, modifier = Modifier.size(10.dp))
         }
-        DropdownMenu(expanded = open && usable, onDismissRequest = { open = false }) {
+        ForkDropdownMenu(expanded = open && usable, onDismissRequest = { open = false }) {
             list.forEach { option ->
                 DropdownMenuItem(
                     text = { Text(option.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     trailingIcon = if (option == active) {
-                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = DesktopAccent) }
+                        { Icon(DesktopIcons.Actions.Check, contentDescription = null, tint = DesktopAccent) }
                     } else {
                         null
                     },

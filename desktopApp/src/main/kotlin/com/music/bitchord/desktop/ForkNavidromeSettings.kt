@@ -10,11 +10,11 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.music.bitchord.data.navidrome.NavidromePlatform
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import java.util.prefs.Preferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -214,7 +214,7 @@ private fun ForkNavidromeOptionRows() {
             val preload by ForkNavidromeSettings.preloadSongs.collectAsState()
             val choices = ForkNavidromeSettings.PRELOAD_CHOICES
             SettingsRow(
-                Icons.Rounded.FastForward,
+                DesktopIcons.Player.FastForward,
                 "Pre-load next songs",
                 "Loads the next Navidrome songs in the queue to disk while one plays, so they start at once and keep playing if the network drops: " +
                     if (preload == 0) "Off" else "next $preload",

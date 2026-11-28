@@ -12,8 +12,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.navidrome.NavidromeArtistInfo
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import kotlinx.coroutines.launch
 
 /**
@@ -46,7 +45,7 @@ internal fun ForkArtistRadioButton(browseId: String, onPlay: (List<Song>) -> Uni
     if (offline) return // the server's songs wouldn't play
     val scope = rememberCoroutineScope()
     var loading by remember(browseId) { mutableStateOf(false) }
-    DesktopCircleButton(Icons.Rounded.Radio, DesktopStrings["start_radio", "Start radio"], onClick = {
+    DesktopCircleButton(DesktopIcons.Player.StartRadio, DesktopStrings["start_radio", "Start radio"], onClick = {
         // The server takes several seconds (AudioMuse, 100 songs; measured ~8 s, 2026-11-11): said at once,
         // and a second press meanwhile doesn't ask again.
         if (loading) return@DesktopCircleButton

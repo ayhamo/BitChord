@@ -1,14 +1,12 @@
 package com.music.bitchord.desktop
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import com.music.bitchord.data.navidrome.NavidromeClips
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.BasicFileAttributes
@@ -151,7 +149,7 @@ internal object ForkClipCache {
 internal fun ForkClipCacheRows() = ForkMarked {
     val mb by ForkNavidromeSettings.clipCacheMb.collectAsState()
     SettingsRow(
-        Icons.Rounded.VideoLibrary,
+        DesktopIcons.Player.MusicVideo,
         "Video clip cache",
         "Disk space for cover clips and backdrops (click to change): ${formatCacheSize(mb)}",
     ) {
@@ -168,7 +166,7 @@ private fun ForkClearClipsRow(kind: ForkClipCache.Kind, title: String) {
     val scope = rememberCoroutineScope()
     val cleared by ForkClipCache.cleared.collectAsState()
     val bytes by produceState(0L, cleared) { value = ForkClipCache.size(kind) }
-    SettingsRow(Icons.Rounded.DeleteSweep, title, "${forkClipSize(bytes)} on this PC") {
+    SettingsRow(DesktopIcons.Actions.DeleteSweep, title, "${forkClipSize(bytes)} on this PC") {
         scope.launch { ForkClipCache.clear(kind) }
     }
 }

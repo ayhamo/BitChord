@@ -1,10 +1,6 @@
 package com.music.bitchord.desktop
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -16,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -118,12 +115,12 @@ internal fun ForkCollectionSortButton(browseId: String?) {
     val current = sorts[browseId] ?: ForkCollectionSort.Sort.DEFAULT
     var open by remember(browseId) { mutableStateOf(false) }
     Box {
-        DesktopCircleButton(Icons.AutoMirrored.Rounded.Sort, DesktopStrings["sort_songs", "Sort songs"], onClick = { open = true })
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DesktopCircleButton(DesktopIcons.Navigation.Sort, DesktopStrings["sort_songs", "Sort songs"], onClick = { open = true })
+        ForkDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             ForkCollectionSort.Sort.entries.forEach { option ->
                 DropdownMenuItem(
                     text = { Text(ForkCollectionSort.label(option)) },
-                    trailingIcon = if (option == current) ({ Icon(Icons.Rounded.Check, null) }) else null,
+                    trailingIcon = if (option == current) ({ Icon(DesktopIcons.Actions.Check, null) }) else null,
                     onClick = {
                         ForkCollectionSort.set(browseId, option)
                         open = false

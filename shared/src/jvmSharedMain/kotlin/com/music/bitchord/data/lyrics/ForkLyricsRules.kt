@@ -324,6 +324,29 @@ object ForkLyricsRules {
         return out
     }
 
+    /**
+     * §2.3 (the word sweep has no lead), the extension's `finishingEls` (b8a7bb8): the lines the early
+     * highlight has already left while their own words are still being sung. Those rows stay lit and
+     * keep sweeping on the clock until their last word ends, then settle; settling them on the line
+     * change made the last word jump to filled and the line dim while it was still sung.
+     *
+     * A function of the position alone, as [activeRows]: a line before the first of [active] that has
+     * started, has a known end (word timings or the source's end) and hasn't reached it. A seek back
+     * before such a line's start, or past its end, ends it at once.
+     */
+    fun finishingRows(lines: List<LyricLine>, positionMs: Long, active: List<Int>): List<Int> {
+        val first = active.minOrNull() ?: return emptyList()
+        var out: ArrayList<Int>? = null
+        for (i in (first - 1) downTo 0) {
+            val line = lines[i]
+            if (line.isGap || !line.hasKnownEnd) continue
+            if (timelineStart(line) <= positionMs && positionMs < line.endMs) {
+                (out ?: ArrayList<Int>(1).also { out = it }) += i
+            }
+        }
+        return out ?: emptyList()
+    }
+
     /** A line's end for [activeRows]: its own, or Metrolist's guess; a hair over the next start is cut there. */
     internal fun lineEnd(lines: List<LyricLine>, index: Int): Long {
         val line = lines[index]

@@ -5,8 +5,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,6 +28,7 @@ import com.music.bitchord.data.navidrome.ForkHandoff
 import com.music.bitchord.data.navidrome.ForkHandoffStore
 import com.music.bitchord.data.navidrome.NavidromePlatform
 import com.music.bitchord.data.navidrome.NavidromeSettings
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import com.music.bitchord.playback.QueueTimeline.asQueueEntry
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -210,7 +209,7 @@ internal object ForkHandoffDesktop {
                 Modifier.clip(shape).desktopCard(shape).padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Rounded.Devices, contentDescription = null, tint = Color.White)
+                Icon(DesktopIcons.Audio.Cast, contentDescription = null, tint = Color.White)
                 Spacer(Modifier.width(10.dp))
                 Text(
                     "Continue from ${if (shown.device.kind == ForkHandoff.Device.PHONE) "phone" else shown.device.name}: " +
@@ -464,7 +463,7 @@ internal fun ForkHandoffMenuRow() {
     val user by NavidromeSettings.username.collectAsState()
     if (!on || url.isBlank() || user.isBlank()) return
     DesktopMenuRow(
-        icon = Icons.Rounded.Devices,
+        icon = DesktopIcons.Audio.Cast,
         label = ForkHandoffDesktop.MENU_TITLE,
         value = "",
         onClick = ForkHandoffDesktop::restoreLatest,

@@ -165,6 +165,7 @@ private fun SpotifySection(spotify: DesktopSpotifyConnection) {
             )
         }
     }
+    ForkSpotifyWebSection() // fork: the listener's own developer app, Web API sync (ForkSpotifyWebSection)
 }
 
 @Composable

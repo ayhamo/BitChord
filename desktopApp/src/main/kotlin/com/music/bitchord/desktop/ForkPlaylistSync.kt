@@ -264,6 +264,14 @@ internal object ForkPlaylistSync {
         }
     }
 
+    /** Every record, by its key, for Downloads > Playlists ([ForkDownloadedPlaylists]); [load] first. */
+    val recorded: StateFlow<Map<String, Record>> get() = records
+
+    /** Reads the record file if nothing has yet ([recorded] is empty until then). */
+    fun load() {
+        scope.launch { ensureLoaded() }
+    }
+
     /** The tracks the record for [browseId] names; empty when it is not a followed playlist. */
     suspend fun tracksOf(browseId: String): Set<String> {
         val id = recordKey(browseId) ?: return emptySet()

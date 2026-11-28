@@ -2384,6 +2384,7 @@ fun NowPlayingScreen(
                 }
             }
 
+            forkPublishWideSong(song) // fork: the PC's lyric header and music-video layout read the song (ForkWideLyrics.kt)
             Box(modifier = Modifier.fillMaxSize().then(dockHost)) {
                 LandscapePlayerLayout(
                     pane = when {

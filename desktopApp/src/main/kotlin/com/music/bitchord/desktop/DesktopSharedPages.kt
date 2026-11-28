@@ -10,16 +10,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import com.music.bitchord.ui.icons.BitChordIcons
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -236,9 +233,9 @@ internal fun DesktopLibrarySortMenu() {
     var open by remember { mutableStateOf(false) }
     Box {
         DesktopToolbarButton(onClick = { open = true }) {
-            Icon(Icons.AutoMirrored.Rounded.Sort, DesktopStrings["sort_library", "Sort library"], tint = Color.White)
+            Icon(DesktopIcons.Navigation.Sort, DesktopStrings["sort_library", "Sort library"], tint = Color.White)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        ForkDropdownMenu(expanded = open, onDismissRequest = { open = false }) { // fork: was DropdownMenu; Revived's dropdown glass (ForkSurfaces)
             LibrarySort.entries.forEach { option ->
                 DropdownMenuItem(
                     text = {
@@ -251,7 +248,7 @@ internal fun DesktopLibrarySortMenu() {
                         )
                     },
                     trailingIcon = if (option == sort) {
-                        { Icon(Icons.Rounded.Check, contentDescription = null) }
+                        { Icon(DesktopIcons.Actions.Check, contentDescription = null) }
                     } else {
                         null
                     },
@@ -309,13 +306,14 @@ internal fun DesktopCircleButton(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
-    size: Dp = 50.dp,
+    size: Dp = LocalForkHeaderButtonSize.current, // fork: 40 dp in a compact collection header (ForkRevivedPages); was 50.dp
 ) {
     Box(
         Modifier
             .size(size)
             .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.12f))
+            .desktopHoverWash() // fork: Revived's hover wash on the disc
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

@@ -34,6 +34,7 @@ import com.music.bitchord.ui.icons.BitChordIcons
  */
 @Composable
 internal fun DesktopAudioOutputDialog(onDismiss: () -> Unit) {
+    if (forkAudioOutputMenu(onDismiss)) return // fork: Revived's glass menu off the output button, on the window's menu portal (ForkAudioOutputMenu); a page of Settings keeps the page below
     val selected by DesktopAudioDevices.selected.collectAsState()
     val changes by DesktopAudioDevices.changes.collectAsState()
     val devices = remember(changes) { DesktopAudioDevices.available() }

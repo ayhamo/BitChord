@@ -1,7 +1,5 @@
 package com.music.bitchord.desktop
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Key
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,6 +29,7 @@ import com.music.bitchord.data.lyrics.PaxSenix
 import com.music.bitchord.data.lyrics.normalizePaxSenixApiKey
 import com.music.bitchord.data.navidrome.NavidromeLyrics
 import com.music.bitchord.data.settings.AudioQuality
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 import java.util.Locale
@@ -44,7 +43,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.produceState
-import androidx.compose.material.icons.rounded.DeleteSweep
 import kotlinx.coroutines.withContext
 
 /**
@@ -228,6 +226,7 @@ internal fun ForkPlayerMiscRows() {
         songStatus,
         ForkPlayerSettings::setHideSongStatus,
     )
+    ForkPipOnCloseRow() // picture in picture on close (ForkPipSettings)
 }
 
 /** Under "Animated canvas": the phone's "Auto-hide player controls" (its Spotify Canvas page). */
@@ -254,7 +253,7 @@ internal fun ForkClearLyricsRow() {
         value = withContext(Dispatchers.IO) { runCatching { NavidromeLyrics.cacheBytes() }.getOrDefault(0L) }
     }
     SettingsRow(
-        Icons.Rounded.DeleteSweep,
+        DesktopIcons.Actions.DeleteSweep,
         "Clear lyrics cache",
         "Navidrome lyrics kept from earlier plays, so they show with no network (${forkLyricsSize(bytes)}). Lyrics of kept albums stay",
     ) {
@@ -283,7 +282,7 @@ internal fun ForkPaxSenixKeyRow() {
             Modifier.fillMaxWidth().desktopRowClickable { editing = !editing },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Rounded.Key, null, tint = DesktopSecondary, modifier = Modifier.padding(end = 14.dp))
+            Icon(DesktopIcons.Settings.Lock, null, tint = DesktopSecondary, modifier = Modifier.padding(end = 14.dp))
             Text(
                 if (key.isBlank()) {
                     DesktopStrings["paxsenix_api_key_missing", "PaxSenix API key — optional, not configured"]

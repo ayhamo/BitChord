@@ -109,7 +109,8 @@ fun ExploreScreen(
                     is UiState.Success -> {
                         // Moods and genres read as one grid; the server's
                         // grouping only decides the order.
-                        val rows = state.data.flatMap(MoodGenreSection::items)
+                        if (fork.sectionHeadings) forkSectionedMoods(state.data, columns, onCategoryClick) // fork: the PC Search landing's headed sections (ForkExploreLook)
+                        val rows = state.data.takeUnless { fork.sectionHeadings }.orEmpty().flatMap(MoodGenreSection::items) // fork: was state.data.flatMap(...); drawn sectioned above on the PC Search landing
                             .distinctBy { it.browseId to it.params }
                             .chunked(columns)
                         items(rows, key = { row -> row.first().let { "${it.browseId}|${it.params}" } }) { row ->
@@ -153,6 +154,7 @@ private fun MoodGenreCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (forkOldExploreCards()) return ForkOldMoodGenreCard(item, onClick, modifier) // fork: PC's "Use old Explore cards" (ForkExploreLook)
     MoodGenreSleeve(
         item = item,
         modifier = modifier

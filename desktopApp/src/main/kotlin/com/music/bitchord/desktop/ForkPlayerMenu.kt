@@ -1,12 +1,9 @@
 package com.music.bitchord.desktop
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Animation
-import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import com.music.bitchord.ui.player.ForkCanvasSwitch
 
 /** Fork: the wording of the player's three switches, the same in its menu and in Settings, as on the phone. */
@@ -36,18 +33,25 @@ internal fun ForkPlayerMenuRows() {
     val backdrops by ForkCanvasSwitch.backdrops.collectAsState()
     val covers by ForkCanvasSwitch.covers.collectAsState()
     DesktopMenuRow(
-        icon = Icons.Rounded.Fullscreen,
+        icon = DesktopIcons.Window.Fullscreen,
         label = ForkPlayerMenu.FULLSCREEN_TITLE,
         value = if (fits) onOff(fullBleed) else "${onOff(fullBleed)}, narrow window",
     ) { ForkPlayerMenu.onFullBleedChange(!fullBleed) }
     DesktopMenuRow(
-        icon = Icons.Rounded.Wallpaper,
+        icon = DesktopIcons.Settings.Appearance,
         label = ForkPlayerMenu.BACKDROPS_TITLE,
         value = onOff(backdrops),
     ) { ForkNavidrome.setBackdrops(!backdrops) }
     DesktopMenuRow(
-        icon = Icons.Rounded.Animation,
+        icon = DesktopIcons.Settings.Animation,
         label = ForkPlayerMenu.COVERS_TITLE,
         value = onOff(covers),
     ) { ForkNavidrome.setCovers(!covers) }
+    // Picture in picture (Revived v1.10.1 has its launcher beside the player's buttons; ours is
+    // here and on Ctrl+Shift+P, with the capsule's button from ForkPip.toggle()).
+    DesktopMenuRow(
+        icon = DesktopIcons.Window.PictureInPicture,
+        label = "Picture in picture",
+        value = "Ctrl+Shift+P",
+    ) { ForkPip.toggle() }
 }

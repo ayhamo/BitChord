@@ -96,6 +96,7 @@ object ForkV2Automix {
         val a = ForkV2FromTrackAnalysis.map(t)
         if (a.fileKey.isNullOrBlank()) a.fileKey = id
         merge(a, ev)
+        ForkAppleAnalysis.overlay?.invoke(evId, a) // fork: Apple-made grids, beats, key and vocals over it (apple-analysis.md rule 5)
         mapped = (listOf(Mapped(t, ev, a)) + mapped).take(6)
         return withDuration(a, durationSec)
     }

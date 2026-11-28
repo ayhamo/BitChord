@@ -1846,6 +1846,7 @@ internal fun LyricsPanel(
             if (!isSynced) emptyList() else forkPanelActiveRows(lines, clock.longValue) // fork: the early highlight (lyrics.md §2.1-2.2, §6.2); was activeLyricRows
         }
     }
+    val forkFinishing by remember(lines, isSynced) { derivedStateOf { if (!isSynced) emptyList() else forkFinishingRows(lines, clock.longValue, activeRows) } } // fork: the outgoing line stays lit until its last word ends (lyrics.md §2.3, ForkLyricsRules.finishingRows)
     // The uppermost unfinished vocal owns the scroll anchor until its end,
     // even as later rows begin their own independent highlight animations.
     val scrollLine = activeRows.firstOrNull() ?: -1
@@ -2095,14 +2096,14 @@ internal fun LyricsPanel(
             // below takes taps at the initial pass, so while a pick is open it
             // would swallow every choice before the row ever saw it.
             .revealLyricsControlsOnTap(!controlsOpen && !picking, onBottomHalfTap)
-            .fadingEdges(),
+            .then(if (LocalForkLyricsChrome.current != null) Modifier else Modifier.fadingEdges()), // fork: was .fadingEdges(); the PC's lyric frame draws its own edges (ForkWideLyrics.kt)
         // Each row carries GLOW_ROOM of its own inset for the halo, so the
         // list hands that much back — otherwise the lines would sit a glow's
         // width further apart and further in than they used to.
         // Centred, half the viewport above the first line, so that it too can
         // be brought to the middle.
         contentPadding = PaddingValues(
-            top = if (centered) {
+            top = if (centered && LocalForkLyricsChrome.current == null) { // fork: `&& ...`, on the PC's wide player early lines start at the top (Revived 8bea6e29)
                 with(LocalDensity.current) { viewportHeight.toDp() } * 0.5f
             } else {
                 40.dp - GLOW_ROOM
@@ -2154,7 +2155,7 @@ internal fun LyricsPanel(
             // read as dim while it was still being sung.
             val offset = if (scrollLine < 0) 0 else index - scrollLine
             val distance = abs(offset)
-            val isActive = isSynced && index in activeRows
+            val isActive = isSynced && (index in activeRows || index in forkFinishing) // fork: `|| index in forkFinishing` (lyrics.md §2.3)
             // Symmetric either side of the playing line, and shallow: the two
             // rows around it stay readable so you can follow back over what was
             // just sung as well as ahead, and everything past that recedes to
@@ -2295,7 +2296,7 @@ internal fun LyricsPanel(
                 // Behind the panel's focus, so the words close up to full
                 // brightness as it leaves rather than when the last syllable
                 // lands — the dim, the blur and the movement together.
-                val sung = offset < 0
+                val sung = offset < 0 && !isActive // fork: `&& !isActive`, a finishing line keeps sweeping (lyrics.md §2.3)
                 // Rows behind the one being scrolled to are the ones that
                 // fan out; the ones it is moving away from arrive together.
                 val behind = if (run.delta >= 0f) index - focusLine else focusLine - index

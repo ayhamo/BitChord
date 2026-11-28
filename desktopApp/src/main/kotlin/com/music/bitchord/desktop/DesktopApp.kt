@@ -6,7 +6,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import com.music.bitchord.ui.components.LocalShelfRowChrome
 import com.music.bitchord.ui.components.ShelfRowChrome
 import com.music.bitchord.ui.components.ShelfRow
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isCtrlPressed // fork: F5 / Ctrl+R (ForkLibraryRefresh)
@@ -125,45 +124,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
-import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.material.icons.rounded.AccountCircle
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.FastForward
-import androidx.compose.material.icons.rounded.FastRewind
-import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.FullscreenExit
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.NorthWest
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.PlayCircle
-import androidx.compose.material.icons.rounded.RemoveCircleOutline
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Sort
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -318,6 +278,7 @@ import com.music.bitchord.data.settings.SmartAnalysis
 import com.music.bitchord.data.settings.TrackAnalysisState
 import com.music.bitchord.data.settings.TransitionWindow
 import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.desktop.forkicons.DesktopIcons // fork: Revived's icon registry (forkicons)
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
@@ -356,27 +317,27 @@ import org.jetbrains.compose.resources.painterResource
  */
 internal val DesktopPageGutter = PAGE_GUTTER
 
-internal val DesktopBackground = Color(0xFF202020)
-internal val DesktopSurface = Color(0xFF0D0D0F)
-private val DesktopSurfaceRaised = Color(0xFF1C1C1E)
-internal val DesktopGlass = Color(0x661C1C1E)
-internal val DesktopGlassStrong = Color(0xCC0D0D0F)
+internal val DesktopBackground: Color get() = ForkTheme.palette.background // fork: was a constant; a ForkTheme palette token
+internal val DesktopSurface: Color get() = ForkTheme.palette.surface // fork: was a constant; a ForkTheme palette token
+private val DesktopSurfaceRaised: Color get() = ForkTheme.palette.surfaceRaised // fork: was a constant; a ForkTheme palette token
+internal val DesktopGlass: Color get() = ForkTheme.palette.glass // fork: was a constant; a ForkTheme palette token
+internal val DesktopGlassStrong: Color get() = ForkTheme.palette.glassStrong // fork: was a constant; a ForkTheme palette token
 
 /** The floating bars in the narrow layout. */
-private val DesktopBarGlass = Color(0xB324242A)
+private val DesktopBarGlass: Color get() = ForkTheme.palette.barGlass // fork: was Color(0xB324242A); Revived's opaque barGlass token
 
 /** The backdrop the floating bars blur. */
 private val LocalDesktopHaze = staticCompositionLocalOf<HazeState?> { null }
 
 /** How much a page's scrollable should keep clear of the floating bars. */
-private val LocalDesktopBottomInset = staticCompositionLocalOf { 0.dp }
+internal val LocalDesktopBottomInset = staticCompositionLocalOf { 0.dp } // fork: internal (was private), for ForkDownloadedPlaylists
 
 /** Android's own edge on these bars: `Color.White.copy(alpha = 0.10f)`. */
-private val DesktopBarEdge = Color(0x1AFFFFFF)
+private val DesktopBarEdge: Color get() = ForkTheme.palette.barEdge // fork: was a constant; a ForkTheme palette token
 internal val DesktopAccent: Color get() = ForkAccent.current // fork: was Color.White; Appearance > Accent colour (ForkAccent)
 
 /** Deleting, signing out, and anything that failed — the one place a colour survives, as on Android. */
-internal val DesktopDestructive = Color(0xFFFF453A)
+internal val DesktopDestructive: Color get() = ForkTheme.palette.destructive // fork: was a constant; a ForkTheme palette token
 
 /** A chip the way Android draws a chosen segment: solid white with black on it, or nothing at all. */
 @Composable
@@ -397,8 +358,8 @@ internal fun desktopSwitchColors() = SwitchDefaults.colors(
     uncheckedThumbColor = Color.White.copy(alpha = 0.35f),
     uncheckedBorderColor = Color.Transparent,
 )
-internal val DesktopSecondary = Color(0xFF8E8E93)
-internal val DesktopDivider = Color(0xFF2C2C2E)
+internal val DesktopSecondary: Color get() = ForkTheme.palette.secondary // fork: was a constant; a ForkTheme palette token
+internal val DesktopDivider: Color get() = ForkTheme.palette.divider // fork: was a constant; a ForkTheme palette token
 private const val STATS_SAMPLE_MS = 5_000L
 
 /** How often the playhead is offered to the history tracker. */
@@ -497,6 +458,8 @@ private enum class DesktopDestination(val id: String, val label: String) {
     LOCAL_MUSIC("local-music", "Local Music"),
     NAVIDROME("navidrome", "Navidrome"), // fork
     CACHED_SONGS("cached-songs", "Cached songs"), // fork: the phone's Library folder (ForkCachedSongs)
+    NEW("new", "New"), // fork: Revived's New page (ForkNewPage)
+    RADIO("radio", "Radio"), // fork: Revived's Radio page, the shared MixesScreen (ForkRadioPage)
     SETTINGS("settings", "Settings"),
 }
 
@@ -1768,6 +1731,10 @@ fun BitChordDesktopApp() {
             }
         },
     )
+    ForkDesktopAppleAnalysis.attachQueue( // fork: Best Mix order (ForkBestMixAction.Queue)
+        queue = { liveQueue },
+        replace = { q -> liveQueue = q; preShuffleOrder = emptyList(); saveQueue(); partySync.onLocalIntent() },
+    )
     val mprisController = remember(playbackEngine) {
         DesktopMprisController(
             onPlay = ::playFromUser,
@@ -2441,6 +2408,7 @@ fun BitChordDesktopApp() {
     var settingsSession by remember { mutableStateOf(0) }
     var settingsQuery by remember(settingsSession) { mutableStateOf("") }
     val settingsListState = remember(settingsSession) { LazyListState() }
+    val forkSettingsNav = remember(settingsSession) { ForkRevivedSettingsState() } // fork: Revived's settings categories
 
     /** Settings in place of the page — from the sidebar, the account switcher or the tray. */
     fun openSettings() {
@@ -2454,6 +2422,7 @@ fun BitChordDesktopApp() {
     val forkServerLinks = ForkLibraryLinks.links() // fork: the phone's Navidrome and Internet radio rows (ForkLibraryLinks)
     val libraryLinks = remember(spotifyCanvasCookie.isNotBlank(), forkCachedShown, forkServerLinks) { // fork: + forkCachedShown, forkServerLinks
         listOfNotNull(
+            ForkLibraryLinks.history(), // fork: Revived's History row, the sidebar's order (583f593f, ForkLibraryLinks)
             LibraryLink(
                 item = ShelfItem(
                     title = DesktopStrings["downloads", "Downloads"],
@@ -2462,7 +2431,7 @@ fun BitChordDesktopApp() {
                     videoId = null,
                     browseId = LOCAL_DOWNLOADS_ID,
                 ),
-                icon = Icons.Rounded.Download,
+                icon = DesktopIcons.Actions.Download, // fork: was Icons.Rounded.Download; Revived's icon (forkicons)
             ),
             LibraryLink(
                 item = ShelfItem(
@@ -2472,7 +2441,7 @@ fun BitChordDesktopApp() {
                     videoId = null,
                     browseId = LOCAL_MUSIC_ID,
                 ),
-                icon = Icons.Rounded.Folder,
+                icon = DesktopIcons.Settings.Folder, // fork: was Icons.Rounded.Folder; Revived's icon (forkicons)
             ),
             ForkCachedSongs.link(forkCachedShown), // fork: the phone's "Cached songs", after Local Music as there
             *forkServerLinks.toTypedArray(), // fork: Navidrome, Internet radio, before Spotify as on the phone
@@ -2485,7 +2454,7 @@ fun BitChordDesktopApp() {
                     videoId = null,
                     browseId = SPOTIFY_LIBRARY_ID,
                 ),
-                icon = Icons.Rounded.Cloud,
+                icon = BitChordIcons.Library, // fork: was Icons.Rounded.Cloud; Revived's icon (forkicons)
                 logo = SharedRes.drawable.spotify_logo,
             ).takeIf { spotifyCanvasCookie.isNotBlank() },
         )
@@ -2533,6 +2502,7 @@ fun BitChordDesktopApp() {
     fun openLibraryItem(item: ShelfItem) {
         val browseId = item.browseId.orEmpty()
         when {
+            browseId == ForkLibraryLinks.HISTORY_ID -> selectDestination(DesktopDestination.HISTORY) // fork: Revived's History row (ForkLibraryLinks)
             browseId == LOCAL_DOWNLOADS_ID -> selectDestination(DesktopDestination.DOWNLOADS)
             browseId == LOCAL_MUSIC_ID -> selectDestination(DesktopDestination.LOCAL_MUSIC)
             browseId == ForkCachedSongs.BROWSE_ID -> selectDestination(DesktopDestination.CACHED_SONGS) // fork
@@ -2596,6 +2566,7 @@ fun BitChordDesktopApp() {
         val signedIn = DesktopYouTubeAuth.isSignedIn
         homeIdentity = "$signedIn/${DesktopAccounts.activeAccountId()}"
         homeState = UiState.Loading
+        ForkDesktopHomeCache.prime(homeIdentity) // fork: last start's first page while this one loads (ForkDesktopHomeCache, Desktop Revived DesktopHomeCache)
         com.music.bitchord.ui.screens.ForkHome.youtubeError.value = null // fork
         homeContinuation = null
         homeSeenTitles.clear()
@@ -2608,6 +2579,7 @@ fun BitChordDesktopApp() {
                     onSuccess = { feed ->
                         if (generation != homeGeneration) return@fold
                         com.music.bitchord.data.model.ForkHomeChips.publish(feed.chips) // fork
+                        ForkDesktopHomeCache.save(homeIdentity, feed.shelves) // fork: the first page, for the next start's instant Home (ForkDesktopHomeCache)
                         homeContinuation = feed.continuation
                         publishHomeShelves(feed.shelves)
                     },
@@ -2689,7 +2661,7 @@ fun BitChordDesktopApp() {
         if (!trayIconEnabled) return@LaunchedEffect
         // The logo travels to the tray as pixels: a themed icon name would be whatever the user's
         // theme draws for a generic music player.
-        runCatching { Res.readBytes("drawable/logo.svg") }.onSuccess(tray::setIcon)
+        ForkAppIconSettings.selected.collect { icon -> runCatching { Res.readBytes(icon.svgPath) }.onSuccess(tray::setIcon) } // fork: was drawable/logo.svg; follows Appearance > App icon (ForkAppIcon)
     }
     LaunchedEffect(tray) {
         DesktopTrayMenu.bind(
@@ -2815,12 +2787,13 @@ fun BitChordDesktopApp() {
     }
 
     LaunchedEffect(destination, exploreReloads) {
-        if (destination == DesktopDestination.EXPLORE &&
+        if ((destination == DesktopDestination.EXPLORE || destination == DesktopDestination.SEARCH) && // fork: + Search, whose landing is Explore's grid (ForkPcSearchLanding)
             (exploreState is UiState.Loading || exploreReloads > 0)
         ) {
             loadExplore()
         }
     }
+    ForkPageMemoryWatch(page = when { forkHomeFeedVisible(destination == DesktopDestination.LISTEN_NOW, nestedPageOpen = openedArtist != null || openedCollection != null || selectedMoodGenre != null || forkShelfMore != null, settingsOpen = overlays.settingsPage != null) -> ForkPageMemoryPolicy.HOME; destination == DesktopDestination.EXPLORE -> ForkPageMemoryPolicy.EXPLORE; else -> destination.id }, evictHome = { homeGeneration++; homeState = UiState.Loading; homeContinuation = null; homeSeenTitles.clear(); homeLoadingMore = false }, reloadHome = { loadHome() }, evictExplore = { exploreState = UiState.Loading }) // fork: Desktop Revived's page memory policy, inactive Home / Explore dropped at 300 MiB RSS (ForkPageMemory.kt)
 
     // Category buttons carry no artwork of their own, so a few are resolved at a time from the
     // shelves they open.
@@ -3072,6 +3045,7 @@ fun BitChordDesktopApp() {
 
     /** Back to the place before this one — the top bar's arrow, the mouse's back button, Alt+Left. */
     fun goBack() {
+        if (overlays.settingsPage == DesktopSettingsPage.MAIN && forkSettingsNav.openCategory != null) { forkSettingsNav.openCategory = null; return } // fork: Back closes the open settings category first
         val entry = navHistory.removeLastOrNull() ?: return
         if (entry.key == here().key) return
         navRestoring[0] = true
@@ -3290,6 +3264,8 @@ fun BitChordDesktopApp() {
         )
         partySyncHolder[0]?.onLocalIntent()
     }
+    ForkPip.Publish(song = { selectedSong }, lyrics = lyrics, engine = playbackEngine.state, hasPrevious = { liveQueue.hasPrevious || playbackEngine.state.value.positionMs > BACK_RESTARTS_AFTER_MS }, lyricsLoading = { lyricsLoading }, lyricsError = { lyricsError }, onPlayPause = { if (selectedSong != null) togglePlayPauseFromUser() }, onPrevious = { playPrevious() }, onNext = { playNext() }, onSeek = ::seekPlayer) // fork: what the picture-in-picture window reads (ForkPip)
+    SideEffect { ForkNowPlayingDetails.toggler = { if (selectedSong != null) overlays.toggleSidePanel(DesktopSidePanel.DETAILS) }; ForkNowPlayingDetails.isOpen = { overlays.sidePanel == DesktopSidePanel.DETAILS && selectedSong != null } } // fork: the Details column's toggle, for the capsule and Ctrl+Alt+D (ForkNowPlayingDetails)
     SideEffect { ForkMostReplayedDesktop.install(seek = ::seekPlayer, playingId = { selectedSong?.videoId }, position = { playbackEngine.state.value.positionMs }, play = { playSong(it) }) } // fork: the player menu's "Jump to the most replayed part" seeks as the scrubber does; + where the song is and "Play from the best part"
 
     ForkAccentSource(selectedSong?.thumbnailUrl) // fork: the accent can follow the song (ForkAccent)
@@ -3302,6 +3278,7 @@ fun BitChordDesktopApp() {
         CompositionLocalProvider(
             LocalContentColor provides Color.White,
             LocalNowPlaying provides selectedSong,
+            com.music.bitchord.ui.components.LocalForkPcLook provides true, // fork: the shared Home / Library / Search in Revived's PC look (ForkPcLook.kt)
         ) {
             DesktopFrame(
                 // The phone's page is black, not the near-black of its cards.
@@ -3317,6 +3294,8 @@ fun BitChordDesktopApp() {
                     )
                 },
                 modifier = Modifier.onPreviewKeyEvent { event ->
+                    if (ForkQuickSearch.onRootKey(event)) return@onPreviewKeyEvent true // fork: Ctrl+K opens Quick Search, which then owns its keys (ForkQuickSearch)
+                    if (ForkShortcuts.onPreviewKey(event)) return@onPreviewKeyEvent true // fork: Ctrl+/ and the releases of keys a shortcut used (ForkShortcuts)
                     if (event.type != KeyEventType.KeyUp) return@onPreviewKeyEvent false
                     when {
                         ForkSongSelection.onKey(event.key, event.isCtrlPressed || event.isMetaPressed) -> true // fork: Esc leaves a song selection (ForkSongSelection)
@@ -3387,9 +3366,9 @@ fun BitChordDesktopApp() {
                         }
                         else -> false
                     }
-                }.onKeyEvent { event -> event.type == KeyEventType.KeyDown && ForkSongSelection.onSelectAllKey(event.key, event.isCtrlPressed || event.isMetaPressed) }, // fork: Ctrl+A selects all songs when no text field took it (ForkSongSelection)
+                }.onKeyEvent { event -> event.type == KeyEventType.KeyDown && ForkSongSelection.onSelectAllKey(event.key, event.isCtrlPressed || event.isMetaPressed) }.onKeyEvent(ForkShortcuts::onKey), // fork: Ctrl+A selects all songs when no text field took it (ForkSongSelection); + Revived's shortcuts once nothing focused used the key (ForkShortcuts)
                 topBar = { compact ->
-                    DesktopTopBar(
+                    ForkMiniPlayer( // fork: Revived's capsule (ForkMiniPlayer); was DesktopTopBar(
                         compact = compact,
                         song = ForkRadioNowPlaying.shown(selectedSong, forkRadioCaptions), // fork: was selectedSong
                         isPlaying = playback.isPlaying,
@@ -3435,9 +3414,13 @@ fun BitChordDesktopApp() {
                             openArtist = ::openArtist,
                             search = ::runSearch,
                         ),
+                        liked = selectedSong?.videoId in likedIds, // fork: the capsule's star (ForkMiniPlayer, Desktop Revived v1.10.1)
+                        onToggleLike = selectedSong?.takeIf { youtubeSignedIn || it.localUri != null || ForkNavidrome.owns(it) }?.let { s -> { toggleLike(s) } }, // fork
+                        songMenu = selectedSong?.let { s -> @Composable { songMenu(s) } }, // fork: the capsule's "…", the rows' song menu
                     )
                 },
                 sidebar = {
+                    ForkSidebarCollapse(onSearchPage = searchFocusRequested || (destination == DesktopDestination.SEARCH && overlays.settingsPage == null)) { // fork: Revived's 72 dp rail; the Search page keeps its field
                     DesktopSidebar(
                         destination = destination,
                         settingsOpen = overlays.settingsPage != null,
@@ -3459,6 +3442,7 @@ fun BitChordDesktopApp() {
                         focusSearch = searchFocusRequested,
                         onSearchFocused = { searchFocusRequested = false },
                     )
+                    } // fork: ForkSidebarCollapse
                 },
                 bottomBar = { compact ->
                     DesktopBottomChrome(
@@ -3492,6 +3476,7 @@ fun BitChordDesktopApp() {
                                 onSeek = ::seekPlayer,
                                 modifier = Modifier.fillMaxSize(),
                             )
+                            DesktopSidePanel.DETAILS -> ForkNowPlayingDetailsPanel(song = current, isPlaying = playback.isPlaying, signedIn = youtubeSignedIn, liked = current.videoId in likedIds, onToggleLike = { toggleLike(current) }, lyrics = sharedLyrics, lyricsLoading = lyricsLoading, position = playerPosition, queue = liveQueue.songs, queueIndex = liveQueue.index, canvas = canvas, onShowLyrics = { overlays.sidePanel = DesktopSidePanel.LYRICS }, onShowQueue = { overlays.sidePanel = DesktopSidePanel.QUEUE }, onPlayQueueIndex = ::playQueueIndex, onOpenArtist = { id, name -> if (id != null) openArtist(id, name) else openArtistByName(name) }, modifier = Modifier.fillMaxSize()) // fork: Revived's Now playing details (ForkNowPlayingDetails)
                             DesktopSidePanel.QUEUE -> QueueSidePanel(
                                 queue = liveQueue.songs,
                                 queueIndex = liveQueue.index,
@@ -3752,7 +3737,7 @@ fun BitChordDesktopApp() {
                         )
                     }
 
-                    ForkWelcome.Host(signedIn = youtubeSignedIn, onSignIn = { overlays.signIn = true }) // fork: the phone's welcome pages, once, under the sign-in dialog
+                    ForkWelcome.Host(signedIn = youtubeSignedIn, onSignIn = { overlays.signIn = true }, spotifyConnected = spotifyCanvasCookie.isNotBlank(), spotifyBusy = spotifySignInJob != null, spotifyError = spotifySignInError, onSpotify = ::signInToSpotify) // fork: Revived v1.10.1's welcome intro, once, under the sign-in dialog
                     if (overlays.signIn) {
                         DesktopSignInDialog(
                             busy = signInBusy,
@@ -3892,6 +3877,12 @@ fun BitChordDesktopApp() {
                         )
                     }
                     ForkReplayOverlay(replaySummary, replayHolder, visible = overlays.replay && overlays.settingsPage == null) // fork: the Replay's stories and share sheet, over the window (not over Settings)
+                    ForkQuickSearchOverlay( // fork: Ctrl+K Quick Search; a result does what the same Search result does
+                        onPlaySong = { song -> recordSongSearch(song); playSong(song, source = DesktopQueueSource(DesktopStrings["search", "Search"], PlaybackSourceType.SEARCH)) },
+                        onOpenBrowse = { item -> recordBrowseSearch(item); openBrowseItem(item) },
+                        onSearchAll = { term -> selectDestination(DesktopDestination.SEARCH); searchFilter = SearchFilter.ALL; runSearch(term) },
+                    )
+                    ForkShortcutsOverlay(ForkShortcutActions(playPause = { if (selectedSong != null) togglePlayPauseFromUser() }, previous = { playPrevious() }, next = { playNext() }, seekBy = { d -> if (selectedSong != null) seekPlayer(playbackEngine.state.value.positionMs + d) }, volumeBy = { d -> volume = (volume + d).coerceIn(0f, 1f); persistence.saveString("volume", volume.toString()) }, toggleShuffle = { setShuffle(!shuffle) }, cycleRepeat = { if (!DesktopListenTogether.state.value.controlsLocked) { repeatMode = repeatMode.next(); persistence.saveString("repeat_mode", repeatMode.name) } }, home = { selectDestination(DesktopDestination.LISTEN_NOW) }, searchPage = { selectDestination(DesktopDestination.SEARCH) }, toggleLyrics = { if (selectedSong != null) overlays.toggleSidePanel(DesktopSidePanel.LYRICS) })) // fork: Revived's keyboard shortcuts and the Ctrl+/ list (ForkShortcuts)
                 },
             ) { contentPadding ->
                 // Desktop pages start at the same top edge as Library. Only preserve space for the
@@ -3937,10 +3928,10 @@ fun BitChordDesktopApp() {
                         ) {
                             CompositionLocalProvider(LocalDesktopPanelIsPage provides true) {
                             when (overlays.settingsPage!!) {
-                                DesktopSettingsPage.MAIN -> DesktopSettingsScreen(
+                                DesktopSettingsPage.MAIN -> ForkSettingsScreen(settingsQuery, { settingsQuery = it }, settingsListState, forkSettingsNav) { forkOnly, forkList -> DesktopSettingsScreen( // fork: Revived's settings (ForkRevivedSettingsScreen)
                                     query = settingsQuery,
                                     onQueryChange = { settingsQuery = it },
-                                    listState = settingsListState,
+                                    listState = forkList, // fork: was settingsListState
                                     autoplay = autoplay,
                                     onAutoplayChange = ::setAutoplay,
                                     automix = automix,
@@ -4142,7 +4133,8 @@ fun BitChordDesktopApp() {
                                     onOpenIntegrations = { overlays.settingsPage = DesktopSettingsPage.INTEGRATIONS },
                                     onOpenLicenses = { overlays.settingsPage = DesktopSettingsPage.LICENSES },
                                     forkNavidrome = ForkNavidromeSettingsLinks(openPage = { overlays.settingsPage = DesktopSettingsPage.NAVIDROME }, openServer = { selectDestination(DesktopDestination.NAVIDROME) }), // fork
-                                )
+                                    forkOnly = forkOnly, forkEmbedded = true, // fork
+                                ) } // fork: closes ForkSettingsScreen
                                 DesktopSettingsPage.EQUALIZER -> DesktopEqualizerDialog(onDismiss = ::goBack)
                                 DesktopSettingsPage.AUDIO_OUTPUT -> DesktopAudioOutputDialog(onDismiss = ::goBack)
                                 DesktopSettingsPage.LISTEN_TOGETHER -> DesktopListenTogetherDialog(
@@ -4281,7 +4273,7 @@ fun BitChordDesktopApp() {
                             forkAddSuggested = { song -> openedCollection?.let { c -> ForkCollectionExtras.addSuggested(scope, c, song) { change -> openedCollection?.takeIf { it.browseId == c.browseId }?.let { openedCollection = change(it) } } } }, // fork
                         )
                         destination == DesktopDestination.LISTEN_NOW && ForkTopPicks.isMoodsPage(forkShelfMore) -> ForkMoodsPage(forkShelfMore!!.title, sharedPagePadding) { mood, label -> ForkTopPicks.open(scope, ForkTopPicks.moodStation(mood), label, { openShelfItem(it) }, ::forkPlayStation, ::partyTrackChangeBlocked) } // fork: Find Your Mood's Show all (ForkTopPicks)
-                        destination == DesktopDestination.LISTEN_NOW && forkShelfMore != null -> ForkCardMenuHost { forkCardMenu -> val forkGrid = rememberLazyGridState(); ForkScrollbarBox(forkGrid, Modifier.fillMaxSize(), sharedPagePadding) { ForkShelfMorePage( // fork: a Home shelf's See all (ForkShelfMore.kt)
+                        (destination == DesktopDestination.LISTEN_NOW || destination == DesktopDestination.NEW) && forkShelfMore != null -> ForkCardMenuHost { forkCardMenu -> val forkGrid = rememberLazyGridState(); ForkScrollbarBox(forkGrid, Modifier.fillMaxSize().forkScrollFade(forkGrid), sharedPagePadding) { ForkShelfMorePage( // fork: a Home (or New, ForkNewPage) shelf's See all (ForkShelfMore.kt); + Revived's scroll-edge fades (forkScrollFade)
                             shelf = forkShelfMore!!,
                             gridState = forkGrid,
                             onItemClick = { item, shelfTitle -> openShelfItem(item, shelfTitle) },
@@ -4289,7 +4281,7 @@ fun BitChordDesktopApp() {
                             contentPadding = sharedPagePadding,
                             title = forkShelfMore!!.title,
                         ) } }
-                        destination == DesktopDestination.LISTEN_NOW -> ForkCardMenuHost { forkCardMenu -> ForkTopPicksWhenStale(::forkLoadTopPicks); ForkScrollbarBox(homeListState, Modifier.fillMaxSize(), sharedPagePadding) { HomeScreen( // fork: the overlay scrollbar (PC-Continued e16ed1f8); ForkCardMenuHost, a release card's right-click menu
+                        destination == DesktopDestination.LISTEN_NOW -> ForkCardMenuHost { forkCardMenu -> ForkTopPicksWhenStale(::forkLoadTopPicks); ForkScrollbarBox(homeListState, Modifier.fillMaxSize().forkScrollFade(homeListState), sharedPagePadding) { HomeScreen( // fork: the overlay scrollbar (PC-Continued e16ed1f8); ForkCardMenuHost, a release card's right-click menu; + Revived's scroll-edge fades (forkScrollFade)
                             state = ForkDesktopHome.present(ForkContentPreferences.visible(homeState)), // fork: was homeState; the Navidrome / YouTube / Spotify sections; Content Preferences' Hide Recents / Hide videos
                             listState = homeListState,
                             onItemClick = { item, shelfTitle -> openShelfItem(item, shelfTitle) },
@@ -4298,7 +4290,7 @@ fun BitChordDesktopApp() {
                             onRefresh = ::loadHome,
                             pullState = rememberPullToRefreshState(),
                             contentPadding = sharedPagePadding,
-                            title = null,
+                            title = "Home", // fork: was null; Revived's page title (ForkPcLook.kt)
                             signedIn = youtubeSignedIn,
                             onSignIn = { overlays.accounts = true },
                             onItemLongPress = { item -> if (item.videoId != null) openMenu(item.toSong()) else if (ForkCollectionActions.hasMenu(item)) forkCardMenu(item) }, // fork: else-branch, the phone's album / playlist menu
@@ -4319,8 +4311,10 @@ fun BitChordDesktopApp() {
                             },
                             forkFeed = remember { ForkDesktopHomeFeed.actions(reload = { loadHome(); scope.launch { homeListState.scrollToItem(0) } }, explore = { selectDestination(DesktopDestination.EXPLORE) }, openMore = { forkShelfMore = it }, play = { shelf -> shelf.items.filter { it.videoId != null }.map { it.toSong() }.takeIf { it.isNotEmpty() }?.let { playSongs(it, 0, DesktopQueueSource(shelf.title, PlaybackSourceType.HOME)) } ?: shelf.fork?.playAll?.playlistId?.let { openShelfItem(ShelfItem(shelf.title, "", null, null, "VL" + it.removePrefix("VL"))) } }, open = { id, title -> openShelfItem(ShelfItem(title, "", null, null, id)) }) }, // fork: chips, Explore buttons, Play all (ForkDesktopHomeFeed.kt)
                         ) } } // fork
+                        destination == DesktopDestination.NEW -> ForkNewPageHost(youtubeSourceEnabled, sharedPagePadding, { item, title -> openShelfItem(item, title) }, { openMenu(it.toSong()) }) { forkShelfMore = it } // fork: Revived's New page (ForkNewPage.kt)
+                        destination == DesktopDestination.RADIO -> ForkRadioPageHost(youtubeSignedIn, "$activeAccountId/$sessionRevision", sharedPagePadding, { openShelfItem(it, "Radio") }) { overlays.signIn = true } // fork: Revived's Radio page, the shared MixesScreen (ForkRadioPage.kt)
                         destination == DesktopDestination.EXPLORE && selectedMoodGenre != null -> Column(Modifier.fillMaxSize()) {
-                            ForkScrollbarBox(moodGenreListState, Modifier.weight(1f), sharedPagePadding) { MoodGenrePlaylistsScreen( // fork: the overlay scrollbar
+                            ForkScrollbarBox(moodGenreListState, Modifier.weight(1f).forkScrollFade(moodGenreListState), sharedPagePadding) { MoodGenrePlaylistsScreen( // fork: the overlay scrollbar; + Revived's scroll-edge fades (forkScrollFade)
                                 title = selectedMoodGenre!!.title,
                                 state = moodGenreShelves,
                                 listState = moodGenreListState,
@@ -4333,7 +4327,7 @@ fun BitChordDesktopApp() {
                                 modifier = Modifier.weight(1f),
                             ) } // fork
                         }
-                        destination == DesktopDestination.EXPLORE -> ForkScrollbarBox(exploreListState, Modifier.fillMaxSize(), sharedPagePadding) { ExploreScreen( // fork: the overlay scrollbar
+                        destination == DesktopDestination.EXPLORE -> ForkScrollbarBox(exploreListState, Modifier.fillMaxSize().forkScrollFade(exploreListState), sharedPagePadding) { ExploreScreen( // fork: the overlay scrollbar; + Revived's scroll-edge fades (forkScrollFade)
                             state = exploreState,
                             listState = exploreListState,
                             onCategoryClick = ::openMoodGenre,
@@ -4344,7 +4338,7 @@ fun BitChordDesktopApp() {
                             contentPadding = sharedPagePadding,
                             showTitle = false,
                         ) } // fork
-                        destination == DesktopDestination.SEARCH -> ForkScrollbarBox(searchListState, Modifier.fillMaxSize(), sharedPagePadding) { SearchScreen( // fork: the overlay scrollbar
+                        destination == DesktopDestination.SEARCH -> ForkScrollbarBox(searchListState, Modifier.fillMaxSize().forkScrollFade(searchListState), sharedPagePadding) { ForkPcSearchScreen( // fork: was SearchScreen (Revived's search page, ForkPcSearch.kt); the overlay scrollbar; + Revived's scroll-edge fades (forkScrollFade)
                             query = query,
                             onQueryChange = ::editQuery,
                             filter = searchFilter,
@@ -4438,6 +4432,7 @@ fun BitChordDesktopApp() {
                             contentPadding = sharedPagePadding,
                             topPadding = 0.dp,
                             showField = false,
+                            landing = ForkSearchLanding(exploreState, exploreListState, { selectDestination(DesktopDestination.EXPLORE); openMoodGenre(it) }) { exploreReloads++ }, // fork: Explore's grid under the empty field, as Revived (ForkPcSearchLanding.kt)
                         ) } // fork
                         destination == DesktopDestination.LIBRARY && libraryShowAll != null -> Column(Modifier.fillMaxSize()) {
                             // The phone keeps the grid's sort beside it, in the bar above; here it sits
@@ -4455,7 +4450,7 @@ fun BitChordDesktopApp() {
                                 )
                                 ForkSpotifyLibraryRetryRow(onRetry = ::openSpotifyLibrary, onReconnect = { overlays.settingsPage = DesktopSettingsPage.INTEGRATIONS }) // fork
                             }
-                            ForkScrollbarBox(libraryGridState, Modifier.weight(1f), sharedPagePadding) { LibraryGridPage( // fork: the overlay scrollbar
+                            ForkScrollbarBox(libraryGridState, Modifier.weight(1f).forkScrollFade(libraryGridState), sharedPagePadding) { LibraryGridPage( // fork: the overlay scrollbar; + Revived's scroll-edge fades (forkScrollFade)
                                 shelf = libraryShowAll!!,
                                 gridState = libraryGridState,
                                 onItemClick = ::openLibraryItem,
@@ -4466,7 +4461,7 @@ fun BitChordDesktopApp() {
                                     .takeIf { libraryShowAll?.title == PLAYLISTS_SHELF },
                             ) } // fork
                         }
-                        destination == DesktopDestination.LIBRARY -> ForkScrollbarBox(libraryListState, Modifier.fillMaxSize(), sharedPagePadding) { LibraryScreen( // fork: the overlay scrollbar
+                        destination == DesktopDestination.LIBRARY -> ForkScrollbarBox(libraryListState, Modifier.fillMaxSize().forkScrollFade(libraryListState), sharedPagePadding) { LibraryScreen( // fork: the overlay scrollbar; + Revived's scroll-edge fades (forkScrollFade)
                             signedIn = youtubeSignedIn,
                             state = libraryState,
                             listState = libraryListState,
@@ -4509,7 +4504,7 @@ fun BitChordDesktopApp() {
                             contentPadding = sharedPagePadding,
                             links = libraryLinks,
                             deviceItems = libraryDeviceItems,
-                            showTitle = false,
+                            showTitle = true, // fork: was false; Revived's "Library" heading (ForkPcLook.kt)
                         ) } // fork
                         destination == DesktopDestination.HISTORY -> DesktopHistoryPage(
                             // The account's history when there is one, and what
@@ -4669,7 +4664,7 @@ private fun DesktopTopBar(
                 Spacer(Modifier.width(14.dp))
                 DesktopToolbarButton(onClick = onBack, enabled = canGoBack, size = 32.dp) {
                     Icon(
-                        Icons.AutoMirrored.Rounded.ArrowBack,
+                        DesktopIcons.Navigation.ArrowBack, // fork: was Icons.AutoMirrored.Rounded.ArrowBack; Revived's icon (forkicons)
                         DesktopStrings["back", "Back"],
                         tint = if (canGoBack) Color.White else DesktopSecondary.copy(alpha = 0.40f),
                         modifier = Modifier.size(20.dp),
@@ -4691,7 +4686,7 @@ private fun DesktopTopBar(
                         }
                         DesktopToolbarButton(onClick = onPrevious, enabled = previousEnabled, size = 32.dp) {
                             Icon(
-                                Icons.Rounded.FastRewind,
+                                DesktopIcons.Player.FastRewind, // fork: was Icons.Rounded.FastRewind; Revived's icon (forkicons)
                                 DesktopStrings["widget_previous", "Previous"],
                                 tint = if (previousEnabled) Color.White else DesktopSecondary.copy(alpha = 0.40f),
                                 modifier = Modifier.size(21.dp),
@@ -4706,7 +4701,7 @@ private fun DesktopTopBar(
                                 )
                             } else {
                                 Icon(
-                                    if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    if (isPlaying) DesktopIcons.Player.Pause else DesktopIcons.Player.Play, // fork: was Icons.Rounded.Pause, Icons.Rounded.PlayArrow; Revived's icon (forkicons)
                                     if (isPlaying) "Pause" else "Play",
                                     tint = Color.White,
                                     modifier = Modifier.size(23.dp),
@@ -4715,7 +4710,7 @@ private fun DesktopTopBar(
                         }
                         DesktopToolbarButton(onClick = onNext, size = 32.dp) {
                             Icon(
-                                Icons.Rounded.FastForward,
+                                DesktopIcons.Player.FastForward, // fork: was Icons.Rounded.FastForward; Revived's icon (forkicons)
                                 DesktopStrings["widget_next", "Next"],
                                 tint = Color.White,
                                 modifier = Modifier.size(21.dp),
@@ -4832,12 +4827,7 @@ private fun DesktopTopBar(
                     ForkVolumeControl(volume, onVolumeChange) // fork: the speaker mutes, the wheel steps 5% (was a plain icon beside DesktopThinSlider)
                     Spacer(Modifier.width(5.dp))
                     DesktopToolbarButton(onClick = onOpenAudioOutput, size = 32.dp) {
-                        Icon(
-                            Icons.Rounded.Headphones,
-                            DesktopStrings["audio_output", "Audio output"],
-                            tint = DesktopSecondary,
-                            modifier = Modifier.size(19.dp),
-                        )
+                        ForkAudioOutputGlyphIcon(tint = DesktopSecondary, airPlaySize = 19.dp) // fork: was a fixed Headphones Icon at 19 dp; the output's own glyph, AirPlay for this computer (ForkAudioOutputGlyph, Desktop Revived)
                     }
                     DesktopToolbarButton(onClick = onOpenLyrics, size = 32.dp) {
                         Icon(
@@ -4926,7 +4916,7 @@ private fun DesktopSidebar(
             // Let the desktop window finish its activation before asking Compose to put the native
             // text input target back in focus.
             yield()
-            searchFocusRequester.requestFocus()
+            runCatching { searchFocusRequester.requestFocus() } // fork: the field is absent in the collapsed rail
             restoreSearchFocus = false
         }
     }
@@ -4938,7 +4928,8 @@ private fun DesktopSidebar(
     val destination = forkSidebarDestination(destination, settingsOpen, openedCollectionId, accountPlaylists, localPlaylists, hiddenSidebar) // fork: one row lit, the page shown
     Box(
         Modifier
-            .width(220.dp)
+            .width(forkSidebarWidth()) // fork: was 220.dp; Revived's 72 / 220 dp (ForkSidebar)
+            .clipToBounds() // fork: the rows clip while the width animates
             .fillMaxHeight()
             .desktopWindowGlass(DesktopChromeEdge.END, fade = 0.07f),
     ) {
@@ -4950,7 +4941,7 @@ private fun DesktopSidebar(
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .padding(start = if (DesktopPlatform.isMac) 16.dp else 10.dp),
+                            .padding(start = forkCaptionStart(if (DesktopPlatform.isMac) 16.dp else 10.dp)), // fork: the dots fit the 72 dp rail
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         DesktopWindowButtons()
@@ -4960,6 +4951,9 @@ private fun DesktopSidebar(
         Column(
             Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = if (inlineCaption) 4.dp else 16.dp, bottom = 16.dp),
         ) {
+            ForkSidebarHeader() // fork: Revived's logo, wordmark and collapse chevron
+            val forkCollapsed = LocalForkSidebarCollapsed.current // fork
+            if (!forkCollapsed) { // fork: no room for the field in the rail
             DesktopSearchField(
                 query = query,
                 onQueryChange = onQueryChange,
@@ -4968,17 +4962,21 @@ private fun DesktopSidebar(
                 onFocusChanged = { searchFocused = it },
             )
             Spacer(Modifier.height(20.dp))
-            DesktopSidebarItem(BitChordIcons.Home, DesktopStrings["home", "Home"], destination == DesktopDestination.LISTEN_NOW) {
+            } // fork
+            DesktopSidebarItem(DesktopIcons.Navigation.Home, DesktopStrings["home", "Home"], destination == DesktopDestination.LISTEN_NOW) { // fork: Revived's tab glyph
                 onDestinationSelected(DesktopDestination.LISTEN_NOW)
             }
-            DesktopSidebarItem(BitChordIcons.Explore, "Explore", destination == DesktopDestination.EXPLORE) {
-                onDestinationSelected(DesktopDestination.EXPLORE)
+            DesktopSidebarItem(DesktopIcons.Navigation.New, "New", destination == DesktopDestination.NEW) { // fork: Revived's New page (ForkNewPage); was Explore, now under Search
+                onDestinationSelected(DesktopDestination.NEW) // fork: was EXPLORE
             }
-            DesktopSidebarItem(BitChordIcons.Library, "Library", destination == DesktopDestination.LIBRARY) {
-                onDestinationSelected(DesktopDestination.LIBRARY)
+            DesktopSidebarItem(DesktopIcons.Navigation.Search, "Search", destination == DesktopDestination.SEARCH || destination == DesktopDestination.EXPLORE) { // fork: Revived's order and glyph; Search replaces Explore (its landing is Explore's grid); was Library
+                onDestinationSelected(DesktopDestination.SEARCH) // fork: was LIBRARY
             }
-            DesktopSidebarItem(BitChordIcons.Search, "Search", destination == DesktopDestination.SEARCH) {
-                onDestinationSelected(DesktopDestination.SEARCH)
+            DesktopSidebarItem(DesktopIcons.Navigation.Radio, "Radio", destination == DesktopDestination.RADIO) { // fork: Revived's Radio page (ForkRadioPage); was Search
+                onDestinationSelected(DesktopDestination.RADIO) // fork: was SEARCH
+            }
+            DesktopSidebarItem(DesktopIcons.Navigation.Library, "Library", destination == DesktopDestination.LIBRARY) { // fork: Revived's order, Library last
+                onDestinationSelected(DesktopDestination.LIBRARY) // fork
             }
             Spacer(Modifier.height(6.dp))
             HorizontalDivider(color = desktopChromeDivider())
@@ -5023,16 +5021,17 @@ private fun DesktopSidebar(
             Spacer(Modifier.height(6.dp))
             HorizontalDivider(color = desktopChromeDivider())
             Spacer(Modifier.height(12.dp))
-            ForkSidebarPlaylistsRefresh() // fork: ⟳ beside the playlists (ForkLibraryRefresh)
+            if (!forkCollapsed) ForkSidebarPlaylistsRefresh() // fork: ⟳ beside the playlists (ForkLibraryRefresh); not in the rail
             val visibleAccount = accountPlaylists.filterNot { "account:${it.browseId}" in hiddenSidebar }
             val visibleLocal = localPlaylists.filterNot { "local:${it.id}" in hiddenSidebar }
+            if (forkCollapsed) ForkSidebarCollapsedPlaylists() else // fork: Revived's "Browse playlists" row in the rail
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 contentPadding = PaddingValues(bottom = 8.dp),
             ) {
                 items(visibleAccount, key = { "account:${it.browseId}" }) { playlist ->
                     DesktopSidebarItem(
-                        Icons.AutoMirrored.Rounded.PlaylistPlay,
+                        DesktopIcons.Actions.PlaylistPlay, // fork: was Icons.AutoMirrored.Rounded.PlaylistPlay
                         playlist.title,
                         openedCollectionId == playlist.browseId,
                         onClick = { onOpenAccountPlaylist(playlist) },
@@ -5043,7 +5042,7 @@ private fun DesktopSidebar(
                 }
                 items(visibleLocal, key = { "local:${it.id}" }) { playlist ->
                     DesktopSidebarItem(
-                        Icons.AutoMirrored.Rounded.PlaylistPlay,
+                        DesktopIcons.Actions.PlaylistPlay, // fork: was Icons.AutoMirrored.Rounded.PlaylistPlay
                         playlist.title,
                         openedCollectionId == playlist.id,
                         onClick = { onOpenLocalPlaylist(playlist) },
@@ -5063,10 +5062,11 @@ private fun DesktopSidebar(
             }
             HorizontalDivider(color = desktopChromeDivider())
             Spacer(Modifier.height(8.dp))
-            if (hiddenSidebar.isNotEmpty()) {
+            if (hiddenSidebar.isNotEmpty() && !forkCollapsed) { // fork: not in the rail
                 DesktopSidebarRestoreRow(hiddenSidebar)
             }
-            DesktopSidebarItem(Icons.Rounded.Settings, "Settings", settingsOpen) {
+            ForkSidebarAccountRow() // fork: the account button, out of the top strip while the player floats at the bottom (ForkFloatingPlayer)
+            DesktopSidebarItem(DesktopIcons.Settings.General, "Settings", settingsOpen) { // fork: was Icons.Rounded.Settings
                 onOpenSettings()
             }
         }
@@ -5092,13 +5092,12 @@ private fun DesktopSidebarItem(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Box {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .desktopHoverFill()
-                .clip(RoundedCornerShape(7.dp))
-                .background(if (selected) Color.White.copy(alpha = 0.12f) else Color.Transparent)
-                .clickable(onClick = onClick)
+        ForkSidebarRow( // fork: was a Row with a 7 dp white-wash pill; Revived's row (ForkSidebar)
+            icon,
+            label,
+            selected,
+            onClick = onClick,
+            modifier = Modifier
                 .then(
                     if (onHide == null) Modifier
                     else Modifier.pointerInput(onHide) {
@@ -5112,22 +5111,10 @@ private fun DesktopSidebarItem(
                             }
                         }
                     },
-                )
-                .padding(horizontal = 9.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(icon, label, tint = if (selected) DesktopAccent else DesktopSecondary, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(10.dp))
-            Text(
-                label,
-                color = if (selected) Color.White else DesktopSecondary,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+                ),
+        )
         if (onHide != null) {
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            ForkDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) { // fork: was DropdownMenu; Revived's dropdown glass (ForkSurfaces)
                 DropdownMenuItem(
                     text = { Text(DesktopStrings["hide_from_sidebar", "Hide from sidebar"]) },
                     onClick = {
@@ -5165,7 +5152,7 @@ private fun DesktopSidebarRestoreRow(hidden: Map<String, String>) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                Icons.Rounded.RemoveCircleOutline,
+                DesktopIcons.Actions.RemoveCircle, // fork: was Icons.Rounded.RemoveCircleOutline; Revived's icon (forkicons)
                 null,
                 tint = DesktopSecondary,
                 modifier = Modifier.size(18.dp),
@@ -5179,7 +5166,7 @@ private fun DesktopSidebarRestoreRow(hidden: Map<String, String>) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        ForkDropdownMenu(expanded = open, onDismissRequest = { open = false }) { // fork: was DropdownMenu; Revived's dropdown glass (ForkSurfaces)
             hidden.forEach { (key, label) ->
                 DropdownMenuItem(
                     text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -5241,11 +5228,12 @@ private fun DesktopFloatingNavigation(
 ) {
     val tabs = listOf(
         DesktopDestination.LISTEN_NOW to (BitChordIcons.Play to "Play"),
-        DesktopDestination.EXPLORE to (BitChordIcons.Explore to "Explore"),
-        DesktopDestination.LIBRARY to (BitChordIcons.Library to "Library"),
-        DesktopDestination.SEARCH to (BitChordIcons.Search to "Search"),
+        DesktopDestination.NEW to (DesktopIcons.Navigation.New to "New"), // fork: Revived's tabs, Home / New / Search / Radio / Library; was Explore
+        DesktopDestination.SEARCH to (BitChordIcons.Search to "Search"), // fork: was Library
+        DesktopDestination.RADIO to (DesktopIcons.Navigation.Radio to "Radio"), // fork: was Search
+        DesktopDestination.LIBRARY to (BitChordIcons.Library to "Library"), // fork
     )
-    val selected = tabs.firstOrNull { it.first == destination }?.first ?: DesktopDestination.LIBRARY
+    val selected = tabs.firstOrNull { it.first == destination }?.first ?: if (destination == DesktopDestination.EXPLORE) DesktopDestination.SEARCH else DesktopDestination.LIBRARY // fork: Explore lights Search, as Revived
     val shape = RoundedCornerShape(percent = 50)
     Surface(
         modifier = Modifier
@@ -5308,10 +5296,10 @@ private fun DesktopMiniPlayer(
             Text(song.artist, color = DesktopSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         IconButton(onClick = onPlayPause) {
-            Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (isPlaying) "Pause" else "Play", tint = Color.White)
+            Icon(if (isPlaying) DesktopIcons.Player.Pause else DesktopIcons.Player.Play, if (isPlaying) "Pause" else "Play", tint = Color.White) // fork: was Icons.Rounded.Pause, Icons.Rounded.PlayArrow; Revived's icon (forkicons)
         }
         IconButton(onClick = onNext) {
-            Icon(Icons.Rounded.FastForward, DesktopStrings["widget_next", "Next"], tint = Color.White)
+            Icon(DesktopIcons.Player.FastForward, DesktopStrings["widget_next", "Next"], tint = Color.White) // fork: was Icons.Rounded.FastForward; Revived's icon (forkicons)
         }
     }
 }
@@ -5419,12 +5407,14 @@ private fun DesktopFrame(
     }
     val maximized by DesktopWindowMode.maximized.collectAsState()
     val roundCorners = DesktopPlatform.isMac && !maximized
-    CompositionLocalProvider(LocalDesktopHaze provides haze) {
+    val forkMenus = rememberForkMenuPortal() // fork: the in-window menu portal (ForkMenuPortal)
+    CompositionLocalProvider(LocalDesktopHaze provides haze, LocalForkMenuPortal provides forkMenus) { // fork: was LocalDesktopHaze alone; + the menu portal
         Box(
             modifier
                 .fillMaxSize()
                 .then(if (roundCorners) Modifier.clip(RoundedCornerShape(10.dp)) else Modifier)
-                .then(if (glass) Modifier else Modifier.background(wallpaperGround ?: containerColor)), // fork: wallpaperGround
+                .then(if (glass) Modifier else Modifier.background(wallpaperGround ?: containerColor)) // fork: wallpaperGround
+                .forkMenuPointer(forkMenus), // fork: a menu opened by a click hangs off that press (ForkMenuPortal)
         ) {
             // Both sources of the same state: the chrome blurs the backdrop behind it, and the
             // floating bottom bar blurs the page scrolling under it.
@@ -5433,7 +5423,7 @@ private fun DesktopFrame(
                 if (wallpaperGround != null) Box(Modifier.fillMaxSize().background(wallpaperGround))
                 backdrop(wallpaperGround != null)
             }
-            Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().forkMenuSource(forkMenus)) { // fork: was Modifier.fillMaxSize(); what the menu glass blurs
                 // Above everything, and outside the box the rest of the window is drawn in, because
                 // that is what a title bar is.
                 DesktopTitleBar()
@@ -5443,10 +5433,10 @@ private fun DesktopFrame(
                         // The sidebar runs the full height of the window, its head the window's
                         // caption; the player's bar and the page share the column beside it.
                         Row(Modifier.fillMaxSize()) {
-                            if (!compact) sidebar()
+                            ForkInlineSidebar(this@BoxWithConstraints.maxWidth.value) { sidebar() } // fork: was if (!compact) sidebar(); a narrow window keeps the sidebar as the icon rail (ForkSidebarWidthPolicy, Desktop Revived v1.10.1)
                             Column(Modifier.weight(1f).fillMaxHeight()) {
-                            topBar(compact)
-                            if (!compact) ForkOfflineBar(compact = false) // fork: the offline strip, under the player bar
+                            ForkOverBar { topBar(compact) } // fork: was topBar(compact); drawn over an artist page that runs under it (ForkRevivedArtist)
+                            ForkOfflineBar(compact = false) // fork: the offline strip, under the player bar; at every width now (was if (!compact)), the narrow window's bottom tabs that carried it are gone
                             Row(Modifier.fillMaxWidth().weight(1f)) {
                                 Box(
                                     Modifier
@@ -5462,26 +5452,29 @@ private fun DesktopFrame(
                                                 end = 0.dp,
                                                 // Room for the bar that floats over this, so the
                                                 // last row can still be scrolled clear of it.
-                                                bottom = if (compact) 128.dp else 16.dp,
+                                                bottom = forkPageBottomPadding(), // fork: was if (compact) 128.dp else 16.dp; 132 dp under the floating player (ForkFloatingPlayer)
                                             ),
                                         )
                                     }
-                                    if (compact) {
+                                    if (compact && ForkPlayerPlacement.PHONE_TABS) { // fork: + && PHONE_TABS (false); the narrow window has the rail, not the phone's tabs
                                         Box(Modifier.align(Alignment.BottomCenter)) { bottomBar(true) }
                                     }
+                                    ForkBottomDock { topBar(false) } // fork: Revived's floating capsule at the page's foot (ForkFloatingPlayer)
                                 }
                                 Box(
                                     Modifier
                                         .fillMaxHeight()
                                         .then(if (pageGround != null) Modifier.background(pageGround) else Modifier),
-                                ) { trailing() }
+                                ) { ForkBelowBar { trailing() } } // fork: was { trailing() }; kept clear of the strip (ForkRevivedArtist)
                             }
                             }
                         }
+                        ForkSidebarDrawerHost(maxWidth.value) { sidebar() } // fork: the narrow window's sidebar drawer over the page (ForkSidebarWidthPolicy)
                     }
                     overlay()
                 }
             }
+            ForkMenuPortal(forkMenus) // fork: menus drawn in the window, over everything (ForkMenuPortal)
         }
     }
 }
@@ -5572,16 +5565,18 @@ private fun DesktopArtistPage(
                 val forkSignature = rememberForkArtistSignature(forkBrowseId.ifBlank { name }, name) // fork: the phone's artist signature
                 Box(Modifier.fillMaxSize().forkAppleTint(forkApple)) { // fork: forkAppleTint
                     val forkBar = rememberLazyListState() // fork
-                    ForkScrollbarBox(forkBar, Modifier.fillMaxSize(), PaddingValues(bottom = LocalDesktopBottomInset.current)) { LazyColumn( // fork: the overlay scrollbar (PC-Continued e16ed1f8)
+                    val forkHero = rememberForkRevivedArtist(forkBar) // fork: Revived's artist page, the setting's (ForkRevivedArtist.kt)
+                    ForkScrollbarBox(forkBar, Modifier.fillMaxSize().forkScrollFade(forkBar), PaddingValues(bottom = LocalDesktopBottomInset.current)) { LazyColumn( // fork: the overlay scrollbar (PC-Continued e16ed1f8); + Revived's scroll-edge fades (forkScrollFade)
                         state = forkBar, // fork
                         contentPadding = pagePadding(bottom = 32.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         item(key = "artist-header") {
+                            if (forkHero) ForkRevivedArtistHero(forkApple, forkSignature, artist.thumbnailUrl, name, { if (top.isNotEmpty()) onPlaySongs(top, 0) }, { onShuffle(top) }, artist.subscription, onToggleSubscription) else // fork: Revived's hero (ForkRevivedArtist)
                             if (forkApple != null) ForkAppleArtistBanner(forkApple, name, ARTIST_BANNER_HEIGHT, artist.thumbnailUrl, signature = forkSignature) else // fork
                             DesktopArtistBanner(artist.thumbnailUrl, name, palette, forkSignature) // fork: forkSignature
                         }
-                        if (artist.subscriberCountText != null || artist.monthlyListenerCount != null) {
+                        if (!forkHero && (artist.subscriberCountText != null || artist.monthlyListenerCount != null)) { // fork: !forkHero && (the chips move to the foot)
                             item(key = "artist-stats") {
                                 Row(
                                     Modifier.fillMaxWidth().padding(horizontal = DesktopPageGutter, vertical = 12.dp),
@@ -5591,15 +5586,15 @@ private fun DesktopArtistPage(
                                     // so only the number is kept and the label re-said in the app's
                                     // words.
                                     artist.subscriberCountText?.let {
-                                        DesktopStatChip(Icons.Rounded.Person, "${it.substringBefore(' ')} subscribers")
+                                        DesktopStatChip(DesktopIcons.Settings.Account, "${it.substringBefore(' ')} subscribers") // fork: was Icons.Rounded.Person; Revived's icon (forkicons)
                                     }
                                     artist.monthlyListenerCount?.let {
-                                        DesktopStatChip(Icons.Rounded.GraphicEq, "${it.substringBefore(' ')} monthly listeners")
+                                        DesktopStatChip(DesktopIcons.Audio.GraphicEq, "${it.substringBefore(' ')} monthly listeners") // fork: was Icons.Rounded.GraphicEq; Revived's icon (forkicons)
                                     }
                                 }
                             }
                         }
-                        item(key = "artist-actions") {
+                        if (!forkHero) item(key = "artist-actions") { // fork: if (!forkHero), the buttons are in the hero
                             // The phone's artist controls: subscribing first, where saving sits on a
                             // release, then the labelled Play pill and Shuffle.
                             Row(
@@ -5627,6 +5622,7 @@ private fun DesktopArtistPage(
                                 DesktopCircleButton(BitChordIcons.Shuffle, DesktopStrings["shuffle", "Shuffle"], onClick = { onShuffle(top) })
                             }
                         }
+                        if (forkHero) forkArtistHighlights(artist.sections, top, { onPlaySongs(top, it) }, onOpenMenu, onShelfItemClick) else // fork: Revived's Latest Release beside Top Songs
                         forkTopRelease(artist.sections, onShelfItemClick) // fork: the phone's "Recent Album / Single / EP" card
                         artist.description?.takeIf(String::isNotBlank)?.let { blurb ->
                             item(key = "artist-about") {
@@ -5643,7 +5639,7 @@ private fun DesktopArtistPage(
                             }
                         }
                         forkAboutSignature(forkSignature, forkApple, name, artist.description) // fork: the signature at the About foot when Apple's logo has the header
-                        if (top.isNotEmpty()) {
+                        if (top.isNotEmpty() && !forkHero) { // fork: && !forkHero (in the highlights)
                             // Paged sideways four to a column, the way Home lists Recents.
                             item(key = "artist-top-songs") {
                                 Column(Modifier.padding(top = 20.dp, bottom = 6.dp)) {
@@ -5680,10 +5676,11 @@ private fun DesktopArtistPage(
                                 }
                             }
                         }
+                        if (forkHero) forkArtistStats(artist.subscriberCountText, artist.monthlyListenerCount) // fork: Revived's stat chips at the foot
                         if (top.isEmpty() && artist.sections.isEmpty()) {
                             item {
                                 DesktopEmptyPage(
-                                    Icons.Rounded.Person,
+                                    DesktopIcons.Settings.Account, // fork: was Icons.Rounded.Person; Revived's icon (forkicons)
                                     "Nothing to show for $name",
                                     "YouTube Music has no songs or releases on this page.",
                                 )
@@ -5827,7 +5824,7 @@ private fun DesktopHistoryPage(
     DesktopPageScaffold(contentPadding) {
         val isCurrentRow = rememberPlayingRowMatcher(history)
         val forkBar = rememberLazyListState() // fork
-        ForkScrollbarBox(forkBar, Modifier.fillMaxSize(), PaddingValues(bottom = LocalDesktopBottomInset.current)) { LazyColumn( // fork: the overlay scrollbar (PC-Continued e16ed1f8)
+        ForkScrollbarBox(forkBar, Modifier.fillMaxSize().forkScrollFade(forkBar), PaddingValues(bottom = LocalDesktopBottomInset.current)) { LazyColumn( // fork: the overlay scrollbar (PC-Continued e16ed1f8); + Revived's scroll-edge fades (forkScrollFade)
             state = forkBar, // fork
             contentPadding = pagePadding(start = DesktopPageGutter, end = DesktopPageGutter, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -5869,6 +5866,7 @@ private fun DesktopDownloadsPage(
         emptyTitle = DesktopStrings["d_no_downloads", "No downloads"],
         emptyDescription = DesktopStrings["d_downloaded_songs_will_appear_here", "Downloaded songs will appear here."],
         persistenceKey = "downloaded",
+        forkPlaylistsTab = { view -> ForkDownloadedPlaylists(view, downloads) }, // fork: Revived v1.10.1's Playlists tab (ForkDownloadedPlaylists)
     )
 }
 
@@ -5886,6 +5884,7 @@ private fun DesktopLocalMusicPage(
     menu: (@Composable (Song) -> Unit)? = null,
     /** Fork: plays from the list on screen, an album's songs when one is open, rather than one song. */
     forkPlayFrom: ((List<Song>, Song) -> Unit)? = null,
+    forkPlaylistsTab: (@Composable (DesktopLibraryView) -> Unit)? = null, // fork: Downloads' Playlists tab (ForkDownloadedPlaylists)
 ) {
     val persistence = remember { DesktopPersistence() }
     var selectedTab by remember(persistenceKey) { mutableStateOf(0) }
@@ -5956,17 +5955,18 @@ private fun DesktopLocalMusicPage(
             }
             ForkSelectionBar(forkSelect, songs, title) // fork
             Spacer(Modifier.height(10.dp))
-            TabRow(selectedTabIndex = selectedTab, containerColor = Color.Transparent) {
-                listOf("Songs", "Artists", "Albums").forEachIndexed { index, label ->
+            TabRow(selectedTabIndex = ForkDownloadsTabs.position(selectedTab, forkPlaylistsTab != null), containerColor = Color.Transparent) { // fork: was selectedTab; Playlists sits between Songs and Artists
+                ForkDownloadsTabs.order(forkPlaylistsTab != null).forEach { (index, label) -> // fork: was listOf("Songs", "Artists", "Albums").forEachIndexed
                     Tab(selected = selectedTab == index, onClick = { selectedTab = index }, text = { Text(label) })
                 }
             }
             Spacer(Modifier.height(8.dp))
+            if (forkPlaylistsTab != null && selectedTab == ForkDownloadsTabs.PLAYLISTS) { forkPlaylistsTab(view) } else // fork: Downloads > Playlists (ForkDownloadedPlaylists)
             if (songs.isEmpty()) {
                 DesktopEmptyPage(emptyIcon, emptyTitle, emptyDescription)
             } else if (drillDown != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { drillDown = null }) { Icon(Icons.Rounded.ArrowBack, DesktopStrings["back", "Back"]) }
+                    IconButton(onClick = { drillDown = null }) { Icon(DesktopIcons.Navigation.ArrowBack, DesktopStrings["back", "Back"]) } // fork: was Icons.Rounded.ArrowBack; Revived's icon (forkicons)
                     Text(drillDown!!.first, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     if (persistenceKey == "navidrome" && selectedTab == 2) { // fork: an album on the Navidrome page (not the Cached songs page, which plays through forkPlayFrom too)
                         Spacer(Modifier.width(16.dp))
@@ -6005,7 +6005,7 @@ private fun DesktopLibrarySongContent(
         DesktopEmptyPage(BitChordIcons.Search, "No matching music", "Try a different search.")
     } else if (view == DesktopLibraryView.GRID) {
         val forkBar = rememberLazyGridState() // fork
-        ForkScrollbarBox(forkBar, Modifier.fillMaxSize(), PaddingValues(bottom = LocalDesktopBottomInset.current)) { LazyVerticalGrid( // fork: the overlay scrollbar (PC-Continued e16ed1f8)
+        ForkScrollbarBox(forkBar, Modifier.fillMaxSize().forkScrollFade(forkBar), PaddingValues(bottom = LocalDesktopBottomInset.current)) { LazyVerticalGrid( // fork: the overlay scrollbar (PC-Continued e16ed1f8); + Revived's scroll-edge fades (forkScrollFade)
             state = forkBar, // fork
             columns = GridCells.Adaptive(minSize = 150.dp),
             modifier = Modifier.fillMaxSize(),
@@ -6027,7 +6027,7 @@ private fun DesktopLibrarySongContent(
     } else {
         val isCurrentRow = rememberPlayingRowMatcher(songs)
         val forkBar = rememberLazyListState() // fork
-        ForkScrollbarBox(forkBar, Modifier.fillMaxSize(), PaddingValues(bottom = LocalDesktopBottomInset.current)) { LazyColumn( // fork: the overlay scrollbar (PC-Continued e16ed1f8)
+        ForkScrollbarBox(forkBar, Modifier.fillMaxSize().forkScrollFade(forkBar), PaddingValues(bottom = LocalDesktopBottomInset.current)) { LazyColumn( // fork: the overlay scrollbar (PC-Continued e16ed1f8); + Revived's scroll-edge fades (forkScrollFade)
             state = forkBar, // fork
             modifier = Modifier.fillMaxSize(),
             contentPadding = pagePadding(bottom = 32.dp),
@@ -6062,7 +6062,7 @@ private fun DesktopLibraryGroupingContent(
         DesktopEmptyPage(BitChordIcons.Search, "Nothing here yet", "Music will be grouped as it is added.")
     } else if (view == DesktopLibraryView.GRID) {
         val forkBar = rememberLazyGridState() // fork
-        ForkScrollbarBox(forkBar, Modifier.fillMaxSize(), PaddingValues(bottom = LocalDesktopBottomInset.current)) { LazyVerticalGrid( // fork: the overlay scrollbar (PC-Continued e16ed1f8)
+        ForkScrollbarBox(forkBar, Modifier.fillMaxSize().forkScrollFade(forkBar), PaddingValues(bottom = LocalDesktopBottomInset.current)) { LazyVerticalGrid( // fork: the overlay scrollbar (PC-Continued e16ed1f8); + Revived's scroll-edge fades (forkScrollFade)
             state = forkBar, // fork
             columns = GridCells.Adaptive(minSize = 150.dp),
             modifier = Modifier.fillMaxSize(),
@@ -6081,7 +6081,7 @@ private fun DesktopLibraryGroupingContent(
         } } // fork
     } else {
         val forkBar = rememberLazyListState() // fork
-        ForkScrollbarBox(forkBar, Modifier.fillMaxSize(), PaddingValues(bottom = LocalDesktopBottomInset.current)) { LazyColumn( // fork: the overlay scrollbar (PC-Continued e16ed1f8)
+        ForkScrollbarBox(forkBar, Modifier.fillMaxSize().forkScrollFade(forkBar), PaddingValues(bottom = LocalDesktopBottomInset.current)) { LazyColumn( // fork: the overlay scrollbar (PC-Continued e16ed1f8); + Revived's scroll-edge fades (forkScrollFade)
             state = forkBar, // fork
             modifier = Modifier.fillMaxSize(),
             contentPadding = pagePadding(bottom = 32.dp),
@@ -6107,7 +6107,7 @@ private fun DesktopLibraryGroupingContent(
 } // fork: ForkGroupMenuHost
 
 /** Mobile's section order, with desktop-only groups placed beside their closest mobile counterpart. */
-private enum class DesktopSettingsSection {
+internal enum class DesktopSettingsSection { // fork: internal, for ForkRevivedSettingsScreen
     ACCOUNT,
     LISTEN_TOGETHER,
     SOURCES,
@@ -6215,20 +6215,22 @@ private fun DesktopSettingsScreen(
     onOpenIntegrations: () -> Unit,
     onOpenLicenses: () -> Unit,
     forkNavidrome: ForkNavidromeSettingsLinks, // fork: the Navidrome row's page and server
+    forkOnly: Set<DesktopSettingsSection>? = null, forkEmbedded: Boolean = false, // fork: one Revived category's sections, inside its page
 ) {
     var editingSource by remember { mutableStateOf<DesktopSourceConfig?>(null) }
     val sourceProbeKey = sourceConfigs
         .filter { it.kind.needsServer && it.isComplete }
         .joinToString { "${it.id}@${it.baseUrl}" }
     LaunchedEffect(sourceProbeKey) {
+        if (forkOnly != null && DesktopSettingsSection.SOURCES !in forkOnly) return@LaunchedEffect // fork: probe only where Sources shows
         sourceConfigs
             .filter { it.kind.needsServer && it.isComplete }
             .forEach(onTestSource)
     }
-    DesktopSettingsPageFrame {
+    ForkRevivedSettingsListFrame(forkEmbedded) { // fork: was DesktopSettingsPageFrame {
             Column(Modifier.fillMaxSize()) {
                 val settingsQuery = query
-                Row(
+                if (!forkEmbedded) Row( // fork: no title/search inside a category page
                     Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -6252,7 +6254,7 @@ private fun DesktopSettingsScreen(
                     state = listState,
                     contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
                 ) {
-            DesktopSettingsSection.entries.forEach { section ->
+            DesktopSettingsSection.entries.filter { forkOnly == null || it in forkOnly }.forEach { section -> // fork: + the category filter
             if (section == DesktopSettingsSection.NAVIDROME) item { ForkNavidromeSettingsEntry(forkNavidrome) } // fork: a row into Settings > Navidrome; its rows inline while searching
             if (section == DesktopSettingsSection.PLAYBACK) item {
                     SettingsGroup(DesktopStrings["playback", "Playback"]) {
@@ -6358,6 +6360,7 @@ private fun DesktopSettingsScreen(
                             )
                         }
                     }
+                    ForkAutomixModelStatusRow() // fork: the bundled models' SHA-256 check, Desktop Revived's DesktopAutomixModels manifest (ForkAutomixModels.kt)
                     val eqOn by DesktopEqualizerSettings.enabled.collectAsState()
                     SettingsToggle(
                         DesktopStrings["skip_silence", "Skip silence"],
@@ -6412,7 +6415,7 @@ private fun DesktopSettingsScreen(
                         "${repeatMode.label()} · Tap to change",
                     ) { onRepeatModeChange(repeatMode.next()) }
                     SettingsRow(
-                        Icons.Rounded.Tune,
+                        DesktopIcons.Settings.Tune, // fork: was Icons.Rounded.Tune; Revived's icon (forkicons)
                         DesktopStrings["d_playback_speed", "Playback speed"],
                         "${"%.2f".format(playbackSpeed)}×",
                     ) {
@@ -6426,7 +6429,7 @@ private fun DesktopSettingsScreen(
                         onPlaybackSpeedChange(next)
                     }
                     SettingsRow(
-                        Icons.Rounded.Bedtime,
+                        DesktopIcons.Player.SleepTimer, // fork: was Icons.Rounded.Bedtime; Revived's icon (forkicons)
                         "Sleep timer",
                         when {
                             sleepRemainingMs != null -> "${formatSleepTimer(sleepRemainingMs)} until playback pauses"
@@ -6477,11 +6480,11 @@ private fun DesktopSettingsScreen(
                     val chosen by DesktopStrings.language.collectAsState()
                     Box {
                         SettingsRow(
-                            Icons.Rounded.Language,
+                            DesktopIcons.Settings.Language, // fork: was Icons.Rounded.Language; Revived's icon (forkicons)
                             DesktopStrings["app_language", "App language"],
                             DesktopStrings.languageLabel(),
                         ) { languageMenuOpen = true }
-                        DropdownMenu(languageMenuOpen, onDismissRequest = { languageMenuOpen = false }) {
+                        ForkDropdownMenu(languageMenuOpen, onDismissRequest = { languageMenuOpen = false }) { // fork: was DropdownMenu; Revived's dropdown glass (ForkSurfaces)
                             DesktopStrings.available.forEach { language ->
                                 DropdownMenuItem(
                                     text = { Text(language.label) },
@@ -6531,7 +6534,7 @@ private fun DesktopSettingsScreen(
                     }
                     }
                     SettingsRow(
-                        Icons.Rounded.DeleteSweep,
+                        DesktopIcons.Actions.DeleteSweep, // fork: was Icons.Rounded.DeleteSweep; Revived's icon (forkicons)
                         "Clear song cache",
                         cleared ?: "Frees space used by downloaded audio",
                     ) {
@@ -6541,7 +6544,7 @@ private fun DesktopSettingsScreen(
                     }
                     var imagesCleared by remember { mutableStateOf(false) }
                     SettingsRow(
-                        Icons.Rounded.DeleteSweep,
+                        DesktopIcons.Actions.DeleteSweep, // fork: was Icons.Rounded.DeleteSweep; Revived's icon (forkicons)
                         "Clear image cache",
                         if (imagesCleared) "Image cache cleared" else "Frees space used by album artwork",
                     ) {
@@ -6556,7 +6559,7 @@ private fun DesktopSettingsScreen(
                 SettingsGroup(DesktopStrings["local_music", "Local Music"]) {
                     var folderLabel by remember { mutableStateOf(DesktopLocalMusic.folderLabel()) }
                     SettingsRow(
-                        Icons.Rounded.Folder,
+                        DesktopIcons.Settings.Folder, // fork: was Icons.Rounded.Folder; Revived's icon (forkicons)
                         "Local music folder",
                         folderLabel,
                     ) {
@@ -6590,6 +6593,12 @@ private fun DesktopSettingsScreen(
                     ForkUiScaleRow() // fork: UI scale (Desktop Revived 8782585b)
                     ForkAppFontRow() // fork: the phone's Font, before Reduce animation
                     ForkAccentRow() // fork: Accent colour (ForkAccent)
+                    ForkPitchBlackRow() // fork: Revived's Pitch black palette (ForkTheme)
+                    ForkSidebarCollapsedRow() // fork: Revived's 72 dp sidebar rail (ForkTheme)
+                    ForkAppIconRow() // fork: Revived v1.10.1's app icon picker (ForkAppIcon)
+                    ForkOldTopPlayerRow() // fork: Revived's "Enable old top music player style" (ForkFloatingPlayer)
+                    ForkOldExploreCardsRow() // fork: Revived's "Use old Explore cards" (ForkExploreCardsSetting)
+                    ForkWindowButtonsRow() // fork: Window buttons: Mac dots / Windows (ForkWindowButtons)
                     ForkReduceAnimationRow() // fork
                     val reduceDynamicBlur by DesktopAppearanceSettings.reduceDynamicBlur.collectAsState()
                     SettingsToggle(
@@ -6905,7 +6914,7 @@ private fun DesktopSettingsScreen(
                 // list was longer than the rest of Settings put together.
                 SettingsGroup(DesktopStrings["d_account", "Account"]) {
                     SettingsRow(
-                        Icons.Rounded.Share,
+                        DesktopIcons.Actions.Share, // fork: was Icons.Rounded.Share; Revived's icon (forkicons)
                         DesktopStrings["account_integrations", "Account & integrations"],
                         DesktopStrings["d_discord_rich_presence_last_fm_and_listenbrainz", "Discord rich presence, Last.fm and ListenBrainz"],
                         onOpenIntegrations,
@@ -6921,11 +6930,12 @@ private fun DesktopSettingsScreen(
                         onShowNerdStatsChange,
                     )
                     ForkSmartAlignmentRow() // fork: the phone's Smart audio alignment (ForkVersionSwitch)
+                    ForkResetRows() // fork: Revived v1.10.1's Reset settings / Reset all app data (ForkSettingsReset)
                 }
             }
             }
-            item { ForkAboutSettingsGroup() } // fork: About, the version with its build and "Check for updates"
-            item {
+            if (forkOnly.isNullOrEmpty()) item { ForkAboutSettingsGroup() } // fork: About, the version with its build and "Check for updates"; only on About's page
+            if (forkOnly.isNullOrEmpty()) item { // fork: only on About's page
                 DesktopSettingsFooter(onLicenses = onOpenLicenses)
             }
         }
@@ -7079,10 +7089,10 @@ private fun DesktopSourceSettingsRow(
         )
         Icon(
             when (config.kind) {
-                DesktopSourceKind.ADDON -> Icons.Rounded.Extension
-                DesktopSourceKind.CUSTOM_MODULE, DesktopSourceKind.MODULE -> Icons.Rounded.Extension
-                DesktopSourceKind.JIOSAAVN -> Icons.Rounded.GraphicEq
-                DesktopSourceKind.YOUTUBE -> Icons.Rounded.PlayCircle
+                DesktopSourceKind.ADDON -> DesktopIcons.Settings.Extension // fork: was Icons.Rounded.Extension; Revived's icon (forkicons)
+                DesktopSourceKind.CUSTOM_MODULE, DesktopSourceKind.MODULE -> DesktopIcons.Settings.Extension // fork: was Icons.Rounded.Extension; Revived's icon (forkicons)
+                DesktopSourceKind.JIOSAAVN -> DesktopIcons.Audio.GraphicEq // fork: was Icons.Rounded.GraphicEq; Revived's icon (forkicons)
+                DesktopSourceKind.YOUTUBE -> DesktopIcons.Player.PlayCircle // fork: was Icons.Rounded.PlayCircle; Revived's icon (forkicons)
             },
             contentDescription = null,
             tint = DesktopAccent,
@@ -7114,12 +7124,12 @@ private fun DesktopSourceSettingsRow(
         Spacer(Modifier.width(8.dp))
         if (onMoveUp != null) {
             IconButton(onClick = onMoveUp, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Rounded.KeyboardArrowUp, "Move source earlier")
+                Icon(DesktopIcons.Window.ExpandLess, "Move source earlier") // fork: was Icons.Rounded.KeyboardArrowUp; Revived's icon (forkicons)
             }
         }
         if (onMoveDown != null) {
             IconButton(onClick = onMoveDown, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Rounded.KeyboardArrowDown, "Move source later")
+                Icon(DesktopIcons.Window.ExpandMore, "Move source later") // fork: was Icons.Rounded.KeyboardArrowDown; Revived's icon (forkicons)
             }
         }
         if (onToggle == null) {
@@ -7326,7 +7336,7 @@ private fun DesktopCollectionPage(
         val isCurrentRow = rememberPlayingRowMatcher(songs)
         val forkSuggestedCurrent = rememberPlayingRowMatcher(collection.forkSuggested) // fork: the playing "Suggested" row
         val forkBar = rememberLazyListState() // fork
-        ForkScrollbarBox(forkBar, Modifier.fillMaxSize(), PaddingValues(bottom = LocalDesktopBottomInset.current)) { LazyColumn( // fork: the overlay scrollbar (PC-Continued e16ed1f8)
+        ForkScrollbarBox(forkBar, Modifier.fillMaxSize().forkScrollFade(forkBar), PaddingValues(bottom = LocalDesktopBottomInset.current)) { LazyColumn( // fork: the overlay scrollbar (PC-Continued e16ed1f8); + Revived's scroll-edge fades (forkScrollFade)
             state = forkBar, // fork
             contentPadding = pagePadding(
                 start = DesktopPageGutter,
@@ -7338,10 +7348,7 @@ private fun DesktopCollectionPage(
         ) {
             forkNavidromeArtistBanner(collection.browseId, songs) // fork: Apple Music's header on a Navidrome artist
             item {
-                Row(
-                    Modifier.fillMaxWidth().padding(bottom = 36.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                run { // fork: the header is ForkCollectionHeader (Revived's compact album/playlist header); was a Row(padding bottom 36) of the artwork and a Column
                     // The services hang motion artwork off the release, so a page for one asks for
                     // it directly rather than picking a track and hoping it sits on the right
                     // edition.
@@ -7358,7 +7365,14 @@ private fun DesktopCollectionPage(
                             }
                         }
                     }
-                    Box(Modifier.size(286.dp).clip(RoundedCornerShape(8.dp))) {
+                    ForkCollectionHeader( // fork: Revived's header layout (ForkRevivedPages)
+                        compact = collection.type == BrowseType.ALBUM || collection.type == BrowseType.PLAYLIST, // fork: an artist keeps the big header
+                        typeLabel = typeLabel, // fork
+                        title = collection.title, // fork
+                        credit = credit, // fork
+                        metadata = metadata, // fork
+                        artwork = { forkArt -> // fork: was Box(Modifier.size(286.dp).clip(RoundedCornerShape(8.dp)))
+                    Box(forkArt) {
                         DesktopArtwork(
                             rememberForkArtistPicture(collection.browseId, songs) ?: collection.thumbnailUrl ?: songs.firstOrNull()?.thumbnailUrl, // fork: a Navidrome artist's picture first
                             Modifier.fillMaxSize(),
@@ -7367,54 +7381,19 @@ private fun DesktopCollectionPage(
                             DesktopCanvasView(it.url, Modifier.fillMaxSize(), fallbackUrl = it.fallbackUrl)
                         }
                     }
-                    Spacer(Modifier.width(30.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            typeLabel.uppercase(),
-                            color = DesktopSecondary,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 1.2.sp,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            collection.title,
-                            style = MaterialTheme.typography.displaySmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (credit.isNotBlank()) {
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                credit,
-                                color = DesktopAccent,
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (metadata.isNotBlank()) {
-                            Spacer(Modifier.height(8.dp))
-                            Text(metadata, color = DesktopSecondary, style = MaterialTheme.typography.bodySmall)
-                        }
-                        Spacer(Modifier.height(24.dp))
+                        }, // fork
+                    ) { // fork: the controls, laid out by the header's FlowRow; was a Row(spacedBy(10.dp)) under the title Column
                         // The phone's release controls, in its order: Shuffle, Play, search this
                         // list, and everything else behind the overflow — downloading a release is
                         // done once, finding a track on it is done while reading the page.
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
                             DesktopCircleButton(BitChordIcons.Shuffle, DesktopStrings["shuffle", "Shuffle"], onClick = { onShuffle(songs) })
-                            DesktopPlayPill(
+                            ForkHeaderPlayPill( // fork: Revived's compact labelled pill in a compact header; was DesktopPlayPill(iconOnly = true)
                                 label = DesktopStrings["play", "Play"],
                                 onClick = { if (songs.isNotEmpty()) onPlaySongs(songs, 0) },
-                                iconOnly = true,
                             )
                             if (collection.type == BrowseType.ALBUM || collection.type == BrowseType.PLAYLIST) ForkLibrarySaveButton(collection.browseId) // fork: the phone's library circle beside Play
                             DesktopCircleButton(
-                                if (searching) Icons.Rounded.Close else BitChordIcons.Search,
+                                if (searching) DesktopIcons.Actions.Close else BitChordIcons.Search, // fork: was Icons.Rounded.Close; Revived's icon (forkicons)
                                 if (searching) DesktopStrings["close_search", "Close search"] else DesktopStrings["search_this_list", "Search this list"],
                                 onClick = {
                                     searching = !searching
@@ -7425,8 +7404,8 @@ private fun DesktopCollectionPage(
                             ForkOfflineButton(collection.browseId, collection.title, collection.subtitle.orEmpty(), collection.thumbnailUrl, collection.songs) // fork
                             ForkArtistRadioButton(collection.browseId) { station -> onPlaySongs(station, 0) } // fork: a Navidrome artist's "Start radio"
                             Box {
-                                DesktopCircleButton(Icons.Rounded.MoreHoriz, DesktopStrings["more", "More"], onClick = { moreOpen = true })
-                                DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
+                                DesktopCircleButton(DesktopIcons.Actions.More, DesktopStrings["more", "More"], onClick = { moreOpen = true }) // fork: was Icons.Rounded.MoreHoriz; Revived's icon (forkicons)
+                                ForkDropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) { // fork: was DropdownMenu; Revived's dropdown glass (ForkSurfaces)
                                     ForkCollectionQueueItems(collection, songs) { moreOpen = false } // fork: the phone's "Play next" / "Add to queue" for the whole release
                                     if (!forkAllDownloaded(collection, downloadedIds)) DropdownMenuItem( // fork: all downloaded, ForkDeleteDownloadItem shows "Downloaded" instead
                                         text = { Text(DesktopStrings["download_all", "Download all"]) },
@@ -7440,7 +7419,7 @@ private fun DesktopCollectionPage(
                                     onShare?.let { share ->
                                         DropdownMenuItem(
                                             text = { Text(DesktopStrings["share", "Share"]) },
-                                            leadingIcon = { Icon(Icons.Rounded.Share, null) },
+                                            leadingIcon = { Icon(DesktopIcons.Actions.Share, null) }, // fork: was Icons.Rounded.Share; Revived's icon (forkicons)
                                             onClick = {
                                                 moreOpen = false
                                                 share()
@@ -7451,7 +7430,7 @@ private fun DesktopCollectionPage(
                                     onRename?.let { rename ->
                                         DropdownMenuItem(
                                             text = { Text(DesktopStrings["rename", "Rename"]) },
-                                            leadingIcon = { Icon(Icons.Rounded.Edit, null) },
+                                            leadingIcon = { Icon(DesktopIcons.Actions.Edit, null) }, // fork: was Icons.Rounded.Edit; Revived's icon (forkicons)
                                             onClick = {
                                                 moreOpen = false
                                                 rename()
@@ -7461,7 +7440,7 @@ private fun DesktopCollectionPage(
                                     onReorder?.let { reorder ->
                                         DropdownMenuItem(
                                             text = { Text(DesktopStrings["reorder_playlist", "Edit order"]) },
-                                            leadingIcon = { Icon(Icons.Rounded.DragHandle, null) },
+                                            leadingIcon = { Icon(DesktopIcons.Actions.DragHandle, null) }, // fork: was Icons.Rounded.DragHandle; Revived's icon (forkicons)
                                             onClick = {
                                                 moreOpen = false
                                                 reorder()
@@ -7472,7 +7451,7 @@ private fun DesktopCollectionPage(
                                     onDelete?.let { delete ->
                                         DropdownMenuItem(
                                             text = { Text(DesktopStrings["delete", "Delete"]) },
-                                            leadingIcon = { Icon(Icons.Rounded.Delete, null) },
+                                            leadingIcon = { Icon(DesktopIcons.Actions.Delete, null) }, // fork: was Icons.Rounded.Delete; Revived's icon (forkicons)
                                             onClick = {
                                                 moreOpen = false
                                                 delete()
@@ -7481,7 +7460,6 @@ private fun DesktopCollectionPage(
                                     }
                                 }
                             }
-                        }
                     }
                 }
             }
@@ -7546,7 +7524,7 @@ private fun DesktopCollectionPage(
  * table whichever rows can be removed.
  */
 private fun collectionActionsWidth(hasRemove: Boolean): Dp =
-    if (hasRemove) 136.dp else 102.dp
+    (if (hasRemove) 136.dp else 102.dp) + FORK_ROW_MORE_WIDTH // fork: + Revived's trailing "…" (ForkRowMoreButton)
 
 @Composable
 private fun DesktopCollectionSongRow(
@@ -7571,6 +7549,7 @@ private fun DesktopCollectionSongRow(
     // nothing yet to play, like, save or remove.
     val unresolved = song.isUnresolvedSpotify
     val openContextMenu = LocalDesktopContextMenu.current
+    val forkHover = rememberForkRowHover() // fork: one hover for the row's fill and its artwork (ForkRevivedPages)
     Row(
         Modifier
             .fillMaxWidth()
@@ -7578,8 +7557,8 @@ private fun DesktopCollectionSongRow(
             .contextClick(if (unresolved) null else ({ openContextMenu(song) }))
             .clip(RoundedCornerShape(6.dp))
             .background(if (striped) Color.White.copy(alpha = 0.04f) else Color.Transparent)
-            .desktopHoverFill(corner = 6.dp)
-            .clickable(enabled = !unresolved) { onClick(song) }
+            .forkRowHoverFill(forkHover, corner = 6.dp) // fork: Revived's row hover; was desktopHoverFill(corner = 6.dp)
+            .clickable(enabled = !unresolved, interactionSource = forkHover.interaction, indication = null) { onClick(song) } // fork: no ripple wash, as Revived's; was clickable(enabled = !unresolved)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -7599,7 +7578,7 @@ private fun DesktopCollectionSongRow(
         Spacer(Modifier.width(12.dp))
         // No sleeve on an album's rows.
         if (collectionType != BrowseType.ALBUM) {
-            DesktopArtwork(song.thumbnailUrl, Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)), px = ROW_ART_PX)
+            ForkRowArtwork(song.thumbnailUrl, Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)), hovered = forkHover.hovered && !unresolved, px = ROW_ART_PX, glyphSize = 18.dp) // fork: Revived's darken-and-Play hover; was DesktopArtwork
             Spacer(Modifier.width(12.dp))
         }
         Text(
@@ -7642,7 +7621,7 @@ private fun DesktopCollectionSongRow(
             onRemove?.let { remove ->
                 IconButton(onClick = { remove(song) }, modifier = Modifier.size(34.dp)) {
                     Icon(
-                        Icons.Rounded.RemoveCircleOutline,
+                        DesktopIcons.Actions.RemoveCircle, // fork: was Icons.Rounded.RemoveCircleOutline; Revived's icon (forkicons)
                         DesktopStrings["d_remove_from_playlist", "Remove from playlist"],
                         tint = DesktopSecondary,
                         modifier = Modifier.size(18.dp),
@@ -7678,6 +7657,7 @@ private fun DesktopCollectionSongRow(
                     Icon(BitChordIcons.Plus, DesktopStrings["add_to_playlist", "Add to playlist"], tint = DesktopSecondary, modifier = Modifier.size(18.dp))
                 }
             }
+            ForkRowMoreButton(song) // fork: Revived's trailing "…", the right-click menu (ForkRevivedPages)
         }
     }
 }
@@ -7891,7 +7871,7 @@ private fun DesktopShelf(
         SectionTitle(shelf.title, shelf.subtitle, gutter)
         DesktopScrollableRow(gutter = gutter) {
             items(shelf.items, key = { it.videoId ?: it.browseId ?: it.title }) { item ->
-                DesktopShelfCard(item) { onItemClick(it, shelf.title) }
+                ForkShelfCard(item) { onItemClick(it, shelf.title) } // fork: Revived's card (ForkRevivedPages); was DesktopShelfCard
             }
         }
     }
@@ -7962,7 +7942,7 @@ internal object DesktopShelfRowChrome : ShelfRowChrome {
             row()
             DesktopShelfArrow(
                 alignment = Alignment.CenterStart,
-                icon = Icons.Rounded.ChevronLeft,
+                icon = DesktopIcons.Navigation.ChevronLeft, // fork: was Icons.Rounded.ChevronLeft; Revived's icon (forkicons)
                 description = DesktopStrings["d_scroll_left", "Scroll left"],
                 visible = hovered && state.canScrollBackward,
                 onClick = { page(forward = false) },
@@ -8055,14 +8035,15 @@ private fun DesktopSongRow(
     menu: (@Composable (Song) -> Unit)? = null,
 ) {
     val openContextMenu = LocalDesktopContextMenu.current
+    val forkHover = rememberForkRowHover() // fork: one hover for the row's fill and its artwork (ForkRevivedPages)
     Row(
         Modifier
             .fillMaxWidth()
             .contextClick { openContextMenu(song) }
             .clip(RoundedCornerShape(10.dp))
             .background(DesktopGlass.copy(alpha = 0.38f))
-            .desktopHoverFill(corner = 10.dp)
-            .clickable { onClick(song) }
+            .forkRowHoverFill(forkHover, corner = 10.dp) // fork: Revived's row hover; was desktopHoverFill(corner = 10.dp)
+            .clickable(interactionSource = forkHover.interaction, indication = null) { onClick(song) } // fork: no ripple wash, as Revived's; was clickable { onClick(song) }
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -8076,9 +8057,10 @@ private fun DesktopSongRow(
             )
             Spacer(Modifier.width(12.dp))
         }
-        DesktopArtwork(
+        ForkRowArtwork( // fork: Revived's darken-and-Play hover; was DesktopArtwork
             song.thumbnailUrl,
-            Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)),
+            Modifier.forkTrackArtSize(52.dp, song.isVideo).clip(RoundedCornerShape(8.dp)), // fork: 16:9 for a video, as Revived's; was size(52.dp)
+            hovered = forkHover.hovered, // fork
             px = ROW_ART_PX,
         )
         Spacer(Modifier.width(12.dp))
@@ -8196,7 +8178,7 @@ private fun DesktopLoadingPage(label: String) {
 
 @Composable
 private fun DesktopErrorPage(message: String, onRetry: () -> Unit) {
-    DesktopEmptyPage(Icons.Rounded.Tune, "Something went wrong", message, onRetry, "Try again")
+    DesktopEmptyPage(DesktopIcons.Settings.Tune, "Something went wrong", message, onRetry, "Try again") // fork: was Icons.Rounded.Tune; Revived's icon (forkicons)
 }
 
 @Composable
@@ -8220,6 +8202,7 @@ internal fun SettingsGroup(title: String, content: @Composable () -> Unit) { // 
     val wholeGroup = query.isBlank() || title.contains(query, ignoreCase = true)
     val matched = remember(query) { androidx.compose.runtime.mutableStateListOf<String>() }
     val visible = wholeGroup || matched.isNotEmpty()
+    if (LocalForkRevivedSettings.current) { ForkRevivedSettingsGroupFrame(title, visible) { CompositionLocalProvider(LocalSettingsQuery provides if (wholeGroup) "" else query, LocalSettingsMatches provides matched) { content() } }; return } // fork: Revived's card
     // The gap belongs to the group, not to the list: as list spacing, every filtered-out group
     // still left its 18dp behind and the surviving ones sat under a band of empty space.
     Column(if (visible) Modifier.padding(bottom = 20.dp) else Modifier) {
@@ -8264,6 +8247,7 @@ internal fun settingsRowVisible(title: String, subtitle: String = ""): Boolean {
 @Composable
 private fun SettingsNavigationRow(title: String, subtitle: String, onClick: () -> Unit) {
     if (!settingsRowVisible(title, subtitle)) return
+    if (LocalForkRevivedSettings.current) return ForkRevivedSettingsNavRow(title, subtitle, horizontalInset = false, onClick = onClick) // fork: Revived's row
     Row(
         Modifier
             .fillMaxWidth()
@@ -8330,6 +8314,7 @@ internal fun DesktopBareSlider(
 @Composable
 internal fun SettingsToggle(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) { // fork: internal
     if (!settingsRowVisible(title, subtitle)) return
+    if (LocalForkRevivedSettings.current) return ForkRevivedSettingsSwitchRow(title, subtitle, checked, onCheckedChange, horizontalInset = false, titleContent = { ForkSettingsTitle(title) }) // fork: Revived's row
     Row(
         Modifier
             .fillMaxWidth()
@@ -8354,6 +8339,7 @@ internal fun SettingsRow( // fork: internal
     onClick: (() -> Unit)? = null,
 ) {
     if (!settingsRowVisible(title, subtitle)) return
+    if (LocalForkRevivedSettings.current) return ForkRevivedSettingsRow(title, subtitle, icon = icon, onClick = onClick, horizontalInset = false, titleContent = { ForkSettingsTitle(title) }) // fork: Revived's row
     Row(
         Modifier
             .fillMaxWidth()

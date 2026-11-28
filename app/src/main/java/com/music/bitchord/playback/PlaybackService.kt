@@ -1442,7 +1442,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         com.music.bitchord.fork.ForkHandoffPhone.attach(this) { player } // fork: continue on the other device reads the active player
-        com.music.bitchord.fork.ForkQueueChipsPhone.attach(player = { player }, busy = { crossfade?.isTransitioning() == true }) // fork: a queue chip replaces AutoPlay's rows on the active player
+        com.music.bitchord.fork.ForkQueueChipsPhone.attach(player = { player }, busy = { crossfade?.isTransitioning() == true }, pause = { mediaSession?.player?.pause() }) // fork: a queue chip replaces AutoPlay's rows on the active player; the overview's ■ pauses through the session
 
         if (com.music.bitchord.data.innertube.Innertube.cookie == null) {
             com.music.bitchord.data.innertube.Innertube.cookie = com.music.bitchord.auth.AuthStore(this).cookie
@@ -2170,6 +2170,7 @@ class PlaybackService : MediaLibraryService() {
             onHandoff = ::adoptPlayer,
             analysisFor = { item -> trackAnalyzer.analysisFor(item.mediaId) },
             requestAnalysis = { item, durationMs ->
+                com.music.bitchord.playback.smart.automixv2.ForkAppleAnalysisStore.noteSong(item.mediaId, item.mediaMetadata.title?.toString(), item.mediaMetadata.artist?.toString(), item.mediaMetadata.albumTitle?.toString(), durationMs / 1000.0) // fork: what Apple's analysis is looked up by (apple-analysis.md rule 2)
                 item.localConfiguration?.uri?.let { uri ->
                     trackAnalyzer.request(item.mediaId, uri, durationMs / 1000.0)
                 }

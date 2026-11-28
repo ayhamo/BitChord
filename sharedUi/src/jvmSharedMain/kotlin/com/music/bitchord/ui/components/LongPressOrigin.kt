@@ -137,7 +137,7 @@ fun Modifier.longPressMenuClickable(
             held()
         }
     }
-    return this
+    return this.forkPcHover(liftPadding) // fork: Revived's hover fill on the PC, nothing on the phone (ForkPcLook.kt)
         .onPlaced { capture.coordinates = it }
         .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = longClick)
         .drawWithContent {

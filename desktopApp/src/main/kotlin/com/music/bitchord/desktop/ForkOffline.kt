@@ -13,10 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DownloadForOffline
-import androidx.compose.material.icons.rounded.Downloading
-import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +40,7 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.navidrome.NavidromeOffline
 import com.music.bitchord.data.navidrome.NavidromePlatform
 import com.music.bitchord.data.navidrome.NavidromeSettings
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -211,9 +208,9 @@ internal fun ForkOfflineButton(id: String, title: String, subtitle: String, cove
     ) {
         Icon(
             when {
-                running != null -> Icons.Rounded.Downloading
-                kept -> Icons.Rounded.OfflinePin
-                else -> Icons.Rounded.DownloadForOffline
+                running != null -> DesktopIcons.Actions.Download
+                kept -> DesktopIcons.Actions.Downloaded
+                else -> DesktopIcons.Actions.Download
             },
             null,
             Modifier.size(18.dp),

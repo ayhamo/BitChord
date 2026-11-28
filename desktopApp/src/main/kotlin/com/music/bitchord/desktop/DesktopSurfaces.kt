@@ -31,19 +31,19 @@ import androidx.compose.ui.unit.dp
 // The look every modal card in the app shares.
 
 /** The card fill. */
-internal val DesktopCardFill = Color(0xFA1A1A1D)
+internal val DesktopCardFill: Color get() = ForkTheme.palette.cardFill // fork: was a constant; a ForkTheme palette token
 
 /** A block inside a card — a settings group — lifted just off the fill. */
-internal val DesktopCardInsetFill = Color(0x14FFFFFF)
+internal val DesktopCardInsetFill: Color get() = ForkTheme.palette.cardInsetFill // fork: was a constant; a ForkTheme palette token
 
 /** The hairline that bounds a card, and separates one row from the next. */
-internal val DesktopCardEdge = Color(0x1FFFFFFF)
+internal val DesktopCardEdge: Color get() = ForkTheme.palette.cardEdge // fork: was a constant; a ForkTheme palette token
 
 /** What a row reads at while the pointer is on it. */
-internal val DesktopRowHover = Color(0x1AFFFFFF)
+internal val DesktopRowHover: Color get() = ForkTheme.palette.rowHover // fork: was a constant; a ForkTheme palette token
 
 /** The scrim a modal card sits on. */
-internal val DesktopScrim = Color(0x8C000000)
+internal val DesktopScrim: Color get() = ForkTheme.palette.scrim // fork: was a constant; a ForkTheme palette token
 
 /** Card, hairline and all. */
 internal fun Modifier.desktopCard(shape: Shape): Modifier =
@@ -150,6 +150,7 @@ internal fun DesktopDialogPanel(
         )
         return
     }
+    if (true) return ForkDialogPanelCard(onDismiss, maxWidth, content) // fork: Revived's glass flyout card (ForkSurfaces) in place of the opaque card below
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Box(
             Modifier

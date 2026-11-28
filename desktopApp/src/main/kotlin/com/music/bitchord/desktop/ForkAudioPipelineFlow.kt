@@ -20,10 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -57,6 +54,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.data.NerdStats
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -196,7 +194,7 @@ internal fun ForkAudioPipelineDialog(
                 val inRate = pipeline.decodedSampleRateHz
                 val outRate = pipeline.outputSampleRateHz
                 val known = inRate != null && outRate != null
-                ForkPipelineSection(2, Icons.Rounded.Tune, DesktopStrings["pipeline_resampler", "Resampler"], columnCoordinates, stageActivation, onStageIconPositioned) {
+                ForkPipelineSection(2, DesktopIcons.Settings.Tune, DesktopStrings["pipeline_resampler", "Resampler"], columnCoordinates, stageActivation, onStageIconPositioned) {
                     ForkPipelineRow(
                         DesktopStrings["pipeline_io_rate", "I/O rate"],
                         if (inRate == null && outRate == null) null
@@ -214,7 +212,7 @@ internal fun ForkAudioPipelineDialog(
 
                 val on = DesktopStrings["on", "On"]
                 val off = DesktopStrings["off", "Off"]
-                ForkPipelineSection(3, Icons.Rounded.GraphicEq, DesktopStrings["pipeline_dsp", "DSP"], columnCoordinates, stageActivation, onStageIconPositioned) {
+                ForkPipelineSection(3, DesktopIcons.Audio.GraphicEq, DesktopStrings["pipeline_dsp", "DSP"], columnCoordinates, stageActivation, onStageIconPositioned) {
                     // The order the samples meet them in: the level correction runs after the equaliser
                     // on the PC (DesktopAudioEngine, ForkLoudnessStage), unlike the phone's DspChain.
                     ForkPipelineRow(DesktopStrings["pipeline_channels", "Channels"], forkChannelLabel(pipeline.forkDspChannels)) // ForkMultichannel: what the mix and effects run on
@@ -233,7 +231,7 @@ internal fun ForkAudioPipelineDialog(
                     ForkPipelineRow(DesktopStrings["skip_silence", "Skip silence"], if (pipeline.skipSilence) on else off)
                 }
 
-                ForkPipelineSection(4, Icons.AutoMirrored.Rounded.VolumeUp, DesktopStrings["pipeline_output_device", "Output device"], columnCoordinates, stageActivation, onStageIconPositioned) {
+                ForkPipelineSection(4, DesktopIcons.Audio.VolumeUp, DesktopStrings["pipeline_output_device", "Output device"], columnCoordinates, stageActivation, onStageIconPositioned) {
                     ForkPipelineRow(DesktopStrings["pipeline_device_name", "Device name"], pipeline.deviceName ?: "System default")
                     ForkPipelineRow(DesktopStrings["pipeline_output_api", "Output API"], pipeline.outputApi) // was "javax.sound" whatever the sink used
                     ForkPipelineRow(

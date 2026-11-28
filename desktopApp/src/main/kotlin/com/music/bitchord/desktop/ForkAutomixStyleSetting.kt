@@ -51,6 +51,7 @@ internal fun ForkAutomixStyleSetting() {
         Text(detail(style), color = DesktopSecondary, style = MaterialTheme.typography.bodySmall)
     }
     ForkMixFilesSetting()
+    ForkAppleBestMixSetting() // fork: "Use Apple Music's analysis" and Best Mix (ForkDesktopAppleAnalysis)
 }
 
 /**

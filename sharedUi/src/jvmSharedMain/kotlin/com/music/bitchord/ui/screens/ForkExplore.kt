@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.model.MoodGenre
+import com.music.bitchord.ui.components.LocalForkPcLook
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -44,6 +45,10 @@ internal class ForkExploreState(
     val youtubeOpen: Boolean,
     val navidromeOpen: Boolean,
     val spotifyOpen: Boolean,
+    /** The PC's Search landing: a heading per section (ForkExploreLook). */
+    val sectionHeadings: Boolean = false,
+    /** Rows above everything else: the PC's recent searches (ForkExploreLook). */
+    val header: (LazyListScope.() -> Unit)? = null,
 ) {
     val panels get() = genres.isNotEmpty() || mixes.isNotEmpty()
 }
@@ -62,6 +67,9 @@ internal fun rememberForkExplore(): ForkExploreState {
         youtubeOpen = youtube,
         navidromeOpen = navidrome,
         spotifyOpen = spotify,
+        // Both PC-only: the phone never provides LocalForkPcLook.
+        sectionHeadings = LocalForkExploreSectionHeadings.current && LocalForkPcLook.current,
+        header = LocalForkExploreHeader.current.takeIf { LocalForkPcLook.current },
     )
 }
 
@@ -74,6 +82,7 @@ internal fun LazyListScope.forkPanelsAbove(
     columns: Int,
     onClick: (MoodGenre) -> Unit,
 ) {
+    state.header?.invoke(this)
     panel("navidrome", "Navidrome", state.genres, state.navidromeOpen, ForkExplore.navidromeOpen, columns, onClick)
     if (!state.panels) return
     item(key = "fork:explore:youtube") {

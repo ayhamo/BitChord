@@ -1,13 +1,12 @@
 package com.music.bitchord.desktop
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.navidrome.NavidromeSettings
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import com.music.bitchord.ui.screens.LibraryLink
 import com.music.bitchord.data.model.ShelfItem
 import java.nio.file.Files
@@ -140,7 +139,7 @@ internal object ForkCachedSongs {
             videoId = null,
             browseId = BROWSE_ID,
         ),
-        icon = Icons.Rounded.Storage,
+        icon = DesktopIcons.Settings.Storage,
     ).takeIf { shown }
 
     val title: String get() = DesktopStrings["cached_songs", "Cached songs"]

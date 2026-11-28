@@ -166,6 +166,7 @@ internal fun LandscapePlayerLayout(
             val compact = maxHeight < LANDSCAPE_COMPACT_HEIGHT
             val gutter = if (compact) LANDSCAPE_GUTTER_COMPACT else PLAYER_GUTTER
 
+            if (forkVideoWatch(maxWidth, maxHeight)) ForkMusicVideoColumns(pane, compact, artwork, actions, mainPane, lyricsPane, queuePane) else // fork: the PC's music-video watch layout (Revived 1.10.1, ForkMusicVideoLayout.kt)
             if (forkWideActive()) ForkWidePlayerColumns(pane, compact, gutter, artwork, actions, mainPane, lyricsPane, queuePane) else // fork: the PC's Layout 2/3 (ForkWideLayout)
             Row(
                 modifier = Modifier
@@ -436,7 +437,7 @@ internal fun LandscapeMainPane(
         }
         credits()
         Spacer(Modifier.height(if (compact) 2.dp else 10.dp))
-        lyricStrip?.invoke()
+        ForkLyricStripSlot(lyricStrip) // fork: was lyricStrip?.invoke(); folds away in the PC's Centered layout while the lyrics are open (ForkWideLyrics.kt)
         scrubber()
         Spacer(Modifier.height(if (compact) 0.dp else 8.dp))
         transport()
@@ -563,6 +564,7 @@ internal fun LandscapeLyricsPane(
     modifier: Modifier = Modifier,
     panel: @Composable (Modifier) -> Unit,
 ) {
+    if (LocalForkLyricsChrome.current != null) return ForkLandscapeLyricsPane(hasLyrics, placeholder, status, onStatusClick, picking, pickBar, romanizationToggle, translationToggle, modifier, panel) // fork: the PC's hover footer (ForkWideLyrics.kt)
     Column(modifier = modifier.fillMaxSize()) {
         Box(
             modifier = Modifier

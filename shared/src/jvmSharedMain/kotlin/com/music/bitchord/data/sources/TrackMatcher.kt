@@ -399,6 +399,7 @@ object TrackMatcher {
         repeat(BRACKET_PASSES) {
             if (!BRACKETED.containsMatchIn(text)) return@repeat
             text = BRACKETED.replace(text) { match ->
+                if (!ForkCreditVersion.isCredit(match.groupValues[1], artist)) // fork: "(<credited artists> Version)" is a credit, not a take (ForkCreditVersion)
                 classify(match.groupValues[1], versions, context)
                 " "
             }

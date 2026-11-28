@@ -4,10 +4,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeDown
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.unit.dp
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import kotlin.math.roundToInt
 
 /**
@@ -101,9 +98,9 @@ internal fun ForkVolumeControl(volume: Float, onVolumeChange: (Float) -> Unit) {
         DesktopToolbarButton(onClick = { change(ForkVolume.press(level)) }, size = 28.dp) {
             Icon(
                 when (glyph) {
-                    ForkVolume.Glyph.MUTED -> Icons.AutoMirrored.Rounded.VolumeOff
-                    ForkVolume.Glyph.LOW -> Icons.AutoMirrored.Rounded.VolumeDown
-                    ForkVolume.Glyph.HIGH -> Icons.AutoMirrored.Rounded.VolumeUp
+                    ForkVolume.Glyph.MUTED -> DesktopIcons.Audio.VolumeOff
+                    ForkVolume.Glyph.LOW -> DesktopIcons.Audio.VolumeDown
+                    ForkVolume.Glyph.HIGH -> DesktopIcons.Audio.VolumeUp
                 },
                 if (glyph == ForkVolume.Glyph.MUTED) DesktopStrings["unmute", "Unmute"] else DesktopStrings["mute", "Mute"],
                 tint = DesktopSecondary,

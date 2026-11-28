@@ -1,13 +1,5 @@
 package com.music.bitchord.desktop
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +23,7 @@ import com.music.bitchord.data.navidrome.NavidromeAlbums
 import com.music.bitchord.data.navidrome.NavidromeArtists
 import com.music.bitchord.data.navidrome.NavidromePlaylists
 import com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import com.music.bitchord.playback.QueueTimeline
 import com.music.bitchord.playback.QueueTimeline.asQueueEntry
 import com.music.bitchord.ui.icons.BitChordIcons
@@ -352,7 +345,7 @@ internal fun ForkCollectionQueueItems(collection: DesktopCollection, songs: List
     val source = ForkCollectionActions.sourceOf(collection.title, collection.browseId)
     DropdownMenuItem(
         text = { Text(DesktopStrings["play_next", "Play next"]) },
-        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) },
+        leadingIcon = { Icon(DesktopIcons.Actions.PlayNext, null) },
         onClick = {
             onDone()
             ForkCollectionActions.queue(songs, next = true, source = source)
@@ -360,7 +353,7 @@ internal fun ForkCollectionQueueItems(collection: DesktopCollection, songs: List
     )
     DropdownMenuItem(
         text = { Text(DesktopStrings["add_to_queue", "Add to queue"]) },
-        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null) },
+        leadingIcon = { Icon(DesktopIcons.Actions.PlayLast, null) },
         onClick = {
             onDone()
             ForkCollectionActions.queue(songs, next = false, source = source)
@@ -388,7 +381,7 @@ internal fun ForkDeleteDownloadItem(collection: DesktopCollection, downloadedIds
     if (forkAllDownloaded(collection, downloadedIds)) {
         DropdownMenuItem(
             text = { Text(DesktopStrings["downloaded", "Downloaded"]) },
-            leadingIcon = { Icon(Icons.Rounded.DownloadDone, null) },
+            leadingIcon = { Icon(DesktopIcons.Actions.Downloaded, null) },
             onClick = {},
             enabled = false,
         )
@@ -420,7 +413,7 @@ internal fun ForkDeleteDownloadRow(title: String, onConfirmed: () -> Unit) {
                 Text(DesktopStrings["delete_download", "Delete download"])
             }
         },
-        leadingIcon = { if (confirming) Icon(Icons.Rounded.Delete, null, tint = error) else Icon(Icons.Rounded.Delete, null) },
+        leadingIcon = { if (confirming) Icon(DesktopIcons.Actions.Delete, null, tint = error) else Icon(DesktopIcons.Actions.Delete, null) },
         onClick = { if (confirming) onConfirmed() else confirming = true },
     )
 }
@@ -461,7 +454,7 @@ internal fun ForkCardMenuHost(content: @Composable (open: (ShelfItem) -> Unit) -
             }
             val window = ForkCollectionActions.window
             val source = ForkCollectionActions.sourceOf(item.title, id)
-            DropdownMenu(expanded = true, onDismissRequest = onDismiss) {
+            ForkDropdownMenu(expanded = true, onDismissRequest = onDismiss) {
                 DropdownMenuItem(
                     text = { Text(DesktopStrings["play", "Play"]) },
                     leadingIcon = { Icon(BitChordIcons.Play, null) },
@@ -475,12 +468,12 @@ internal fun ForkCardMenuHost(content: @Composable (open: (ShelfItem) -> Unit) -
                 )
                 DropdownMenuItem(
                     text = { Text(DesktopStrings["play_next", "Play next"]) },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) },
+                    leadingIcon = { Icon(DesktopIcons.Actions.PlayNext, null) },
                     onClick = act { songs -> ForkCollectionActions.queue(songs, next = true, source = source) },
                 )
                 DropdownMenuItem(
                     text = { Text(DesktopStrings["add_to_queue", "Add to queue"]) },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null) },
+                    leadingIcon = { Icon(DesktopIcons.Actions.PlayLast, null) },
                     onClick = act { songs -> ForkCollectionActions.queue(songs, next = false, source = source) },
                 )
                 if (!server) {
@@ -508,7 +501,7 @@ internal fun ForkCardMenuHost(content: @Composable (open: (ShelfItem) -> Unit) -
                             },
                         )
                     },
-                    leadingIcon = { Icon(Icons.Rounded.LibraryMusic, null) },
+                    leadingIcon = { Icon(DesktopIcons.Status.LibraryMusic, null) },
                     onClick = {
                         onDismiss()
                         window?.open?.invoke(item)
@@ -517,7 +510,7 @@ internal fun ForkCardMenuHost(content: @Composable (open: (ShelfItem) -> Unit) -
                 if (!server && (type == BrowseType.ALBUM || type == BrowseType.PLAYLIST)) {
                     DropdownMenuItem(
                         text = { Text(DesktopStrings["share", "Share"]) },
-                        leadingIcon = { Icon(Icons.Rounded.Share, null) },
+                        leadingIcon = { Icon(DesktopIcons.Actions.Share, null) },
                         onClick = {
                             onDismiss()
                             // The link YouTube Music's own overflow shares, as the page's Share copies it.

@@ -1,8 +1,5 @@
 package com.music.bitchord.desktop
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,6 +19,7 @@ import com.music.bitchord.data.backup.ForkBackupFormat.TrackEntry
 import com.music.bitchord.data.model.SearchHistoryEntity
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.navidrome.NavidromeRepository
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -729,7 +727,7 @@ internal fun ForkBackupGroup() {
     SettingsGroup(DesktopStrings["your_data", "Your data"]) {
         ForkReplayGenresToggle() // the phone's "Work out genres", first in Your data as there
         SettingsRow(
-            Icons.Rounded.FileUpload,
+            DesktopIcons.Actions.Share,
             DesktopStrings["export_data", "Export data"],
             exportStatus ?: DesktopStrings["export_data_subtitle", "Settings and listening history, as one JSON file"],
         ) {
@@ -744,7 +742,7 @@ internal fun ForkBackupGroup() {
             }
         }
         SettingsRow(
-            Icons.Rounded.FileDownload,
+            DesktopIcons.Actions.Download,
             DesktopStrings["import_data", "Import data"],
             importStatus ?: DesktopStrings["import_data_subtitle", "Replaces the settings and history on this device"],
         ) { confirmImport = true }

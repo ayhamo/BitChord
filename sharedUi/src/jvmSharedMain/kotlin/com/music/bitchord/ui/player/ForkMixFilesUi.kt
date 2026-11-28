@@ -215,7 +215,7 @@ object ForkMixFiles {
 
     /** [ids] as songs: YouTube Music's watch entry, else what the file said (title, artist) and the video's artwork. */
     private suspend fun resolved(ids: List<String>): List<Song> = coroutineScope {
-        // eight at a time: a 300-mix file is up to 600 songs
+        // eight at a time: a 500-mix file is up to 1000 songs
         ids.chunked(8).flatMap { chunk ->
             chunk.map { id -> async { lookupOrNull(id)?.takeIf { it.videoId == id } ?: fallback(id) } }.awaitAll()
         }

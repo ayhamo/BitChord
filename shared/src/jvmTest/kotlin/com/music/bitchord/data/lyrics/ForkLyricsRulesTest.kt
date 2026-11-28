@@ -21,6 +21,24 @@ class ForkLyricsRulesTest {
     }
 
     @Test
+    fun theOutgoingLineKeepsSweepingUntilItsLastWordEnds() {
+        // Line 0's last word is sung 4,400-4,900; line 1 lights at 4,340 (660 ms ahead of 5,000).
+        val words = listOf(LyricWord(1_000, 4_400, "a"), LyricWord(4_400, 4_900, "b"))
+        val lines = listOf(LyricLine(1_000, "a b", words = words), LyricLine(5_000, "c", words = listOf(LyricWord(5_000, 6_000, "c"))))
+        fun finishing(at: Long) = ForkLyricsRules.finishingRows(lines, at, ForkLyricsRules.activeRows(lines, at))
+        assertEquals(listOf(1), ForkLyricsRules.activeRows(lines, 4_500))
+        assertEquals(listOf(0), finishing(4_500)) // still lit while "b" is sung
+        assertEquals(listOf(0), finishing(4_899))
+        assertEquals(emptyList<Int>(), finishing(4_900)) // settles once its last word ends
+        assertEquals(emptyList<Int>(), finishing(4_339)) // not before the hand-over: it is active itself
+        // A seek back before the line ends the finishing state at once.
+        assertEquals(emptyList<Int>(), ForkLyricsRules.finishingRows(lines, 900, listOf(1)))
+        // A line-synced line with no known end has no sweep to finish.
+        val plain = listOf(line(1_000), line(5_000))
+        assertEquals(emptyList<Int>(), ForkLyricsRules.finishingRows(plain, 4_500, ForkLyricsRules.activeRows(plain, 4_500)))
+    }
+
+    @Test
     fun aLineStartingUnderAnotherJoinsItOnTheShorterLead() {
         val lines = listOf(line(1_000, until = 6_000), line(3_000, until = 8_000))
         // max(250, 660 - 250) = 410 ms for line-synced lyrics.

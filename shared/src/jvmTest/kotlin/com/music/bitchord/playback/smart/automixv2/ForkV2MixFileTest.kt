@@ -62,8 +62,8 @@ class ForkV2MixFileTest {
             refused("""{"format":"vivi-mix","version":2,"mixes":[]}"""),
         )
         assertEquals("the mix file has no mixes", refused("""{"format":"vivi-mix","version":1,"mixes":[]}"""))
-        val many = (1..301).joinToString(",") { "{}" }
-        assertEquals("the mix file has 301 mixes: 300 is the most", refused("""{"format":"vivi-mix","version":1,"mixes":[$many]}"""))
+        val many = (1..501).joinToString(",") { "{}" }
+        assertEquals("the mix file has 501 mixes: 500 is the most", refused("""{"format":"vivi-mix","version":1,"mixes":[$many]}"""))
         assertEquals("the file is over 2 MB: not a Vivimusic mix file", refused(" ".repeat(ForkV2MixFile.MAX_BYTES + 1)))
         // a byte-order mark and unknown fields are fine
         assertNull(ForkV2MixFile.read("\uFEFF" + file(mix("aaaaaaaaaaa", "bbbbbbbbbbb", """{"preset":"smooth"}""")).replace("\"version\"", "\"extra\":1,\"version\"")).refused)

@@ -403,9 +403,9 @@ class ForkV2EditorCasesTest {
     }
 
     @Test
-    fun aLockPastThreeHundredIsRefusedWithTheMessage() {
+    fun aLockPastFiveHundredIsRefusedWithTheMessage() {
         for (i in 0 until ForkV2MixOverride.MAX_LOCKED) assertNull(ForkV2OverrideStore.put("L$i", "x", full()))
-        assertEquals("300 pairs are locked already: unlock one first", ForkV2OverrideStore.put("one", "more", full()))
+        assertEquals("500 pairs are locked already: unlock one first", ForkV2OverrideStore.put("one", "more", full()))
         assertNull(ForkV2OverrideStore.get("one", "more"), "refused: nothing saved")
         ForkV2OverrideStore.put("one", "more", bars(4))
         assertEquals(ForkV2OverrideStore.LOCK_CAP_REFUSAL, ForkV2OverrideStore.setLocked("one", "more", true))

@@ -107,7 +107,7 @@ internal object DesktopPlayerHost : PlayerHost {
                 AudioOutputDevice(
                     id = index,
                     name = name,
-                    kind = kindOf(name),
+                    kind = if (id == DesktopAudioDevices.SYSTEM_DEFAULT) AudioOutputKind.PHONE else kindOf(name), // fork: was kindOf(name); the computer's own output, as Desktop Revived: AirPlay glyph and "This Desktop" (ForkAudioOutputGlyph)
                     isActive = id == selected,
                 )
             }

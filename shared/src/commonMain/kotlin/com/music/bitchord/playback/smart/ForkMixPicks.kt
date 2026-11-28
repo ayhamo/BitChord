@@ -133,6 +133,20 @@ object ForkMixPicks {
     @Volatile
     var seek: ((Long) -> Unit)? = null
 
+    /**
+     * Pauses the player as the listener's own pause does (a pause during a mix calls it off); set by each app's
+     * player. The overview's round play button (editor.md §14 rule 6) shows ■ while the mix plays, or while its
+     * Preview plays toward it, and this is what ■ does.
+     */
+    @Volatile
+    var pause: (() -> Unit)? = null
+
+    /** Each app's player hands over (or, with nulls, takes back) [seek] and [pause] together. */
+    fun attach(seek: ((Long) -> Unit)?, pause: (() -> Unit)?) {
+        this.seek = seek
+        this.pause = pause
+    }
+
     fun pair(fromId: String, toId: String) = "$fromId->$toId"
 
     /** The pick for [fromId] -> [toId] under the style in force; null for none or under BitChord's style. */

@@ -117,6 +117,7 @@ fun LastfmLoginAlert(
     loading: Boolean,
     onSignIn: () -> Unit,
     onDismiss: () -> Unit,
+    forkKey: com.music.bitchord.fork.ForkLastfmKey? = null, // fork: the listener's own key on a build without one (ForkLastfmKey)
 ) {
     AlertScaffold(hazeState = hazeState, onDismiss = onDismiss) {
         Column(
@@ -132,7 +133,7 @@ fun LastfmLoginAlert(
                 textAlign = TextAlign.Center,
             )
             Text(
-                text = error ?: stringResource(R.string.lastfm_login_description),
+                text = error ?: if (forkKey?.needed == true) com.music.bitchord.fork.FORK_LASTFM_KEY_NOTE else stringResource(R.string.lastfm_login_description), // fork: the key note (ForkLastfmKey)
                 modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 17.sp),
                 color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
@@ -154,16 +155,17 @@ fun LastfmLoginAlert(
                 isPassword = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(
-                    onDone = { if (usernameInput.isNotBlank() && passwordInput.isNotBlank()) onSignIn() },
+                    onDone = { if (usernameInput.isNotBlank() && passwordInput.isNotBlank() && forkKey?.ready != false) onSignIn() }, // fork: `&& forkKey?.ready != false`
                 ),
             )
+            com.music.bitchord.fork.ForkLastfmKeyFields(forkKey, enabled = !loading) // fork (ForkLastfmKey)
         }
         AlertRule()
         AlertAction(
             label = if (loading) stringResource(R.string.signing_in) else stringResource(R.string.sign_in),
             emphasised = true,
             onClick = onSignIn,
-            enabled = !loading && usernameInput.isNotBlank() && passwordInput.isNotBlank(),
+            enabled = !loading && usernameInput.isNotBlank() && passwordInput.isNotBlank() && forkKey?.ready != false, // fork: `&& forkKey?.ready != false`
         )
         AlertRule()
         AlertAction(

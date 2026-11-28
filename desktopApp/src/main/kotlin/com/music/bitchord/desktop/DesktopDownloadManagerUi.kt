@@ -15,10 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -35,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 
 /**
  * What the download queue is doing, and the two things that can be done to it.
@@ -148,7 +145,7 @@ private fun DownloadRow(item: DesktopDownloadItem) {
                 }
                 is DesktopDownloadState.Failed -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        Icons.Rounded.ErrorOutline,
+                        DesktopIcons.Status.Error,
                         contentDescription = null,
                         tint = DesktopAccent,
                         modifier = Modifier.size(13.dp),
@@ -166,11 +163,11 @@ private fun DownloadRow(item: DesktopDownloadItem) {
         }
         if (item.state is DesktopDownloadState.Failed) {
             IconButton(onClick = { DesktopDownloadQueue.retry(item.song.videoId) }) {
-                Icon(Icons.Rounded.Refresh, DesktopStrings["retry", "Retry"], tint = DesktopSecondary, modifier = Modifier.size(18.dp))
+                Icon(DesktopIcons.Actions.Refresh, DesktopStrings["retry", "Retry"], tint = DesktopSecondary, modifier = Modifier.size(18.dp))
             }
         }
         IconButton(onClick = { DesktopDownloadQueue.cancel(item.song.videoId) }) {
-            Icon(Icons.Rounded.Close, DesktopStrings["cancel", "Cancel"], tint = DesktopSecondary, modifier = Modifier.size(18.dp))
+            Icon(DesktopIcons.Actions.Close, DesktopStrings["cancel", "Cancel"], tint = DesktopSecondary, modifier = Modifier.size(18.dp))
         }
     }
 }

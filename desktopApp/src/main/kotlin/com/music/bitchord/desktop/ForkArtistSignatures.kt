@@ -444,7 +444,7 @@ internal fun rememberForkArtistSignature(key: String, name: String): ForkArtistS
 
 /** The decoded signature, with the phone's two retries 800 ms apart for a dropped fetch. */
 @Composable
-private fun rememberForkSignatureImage(signature: ForkArtistSignature?): ImageBitmap? =
+internal fun rememberForkSignatureImage(signature: ForkArtistSignature?): ImageBitmap? =
     produceState<ImageBitmap?>(null, signature?.imageUrl) {
         val sig = signature ?: return@produceState
         repeat(3) { attempt ->
@@ -458,7 +458,7 @@ private fun rememberForkSignatureImage(signature: ForkArtistSignature?): ImageBi
 
 /** "Signed by **name**", the phone's `SignedByCaption`. */
 @Composable
-private fun ForkSignedByCaption(name: String, modifier: Modifier = Modifier) {
+internal fun ForkSignedByCaption(name: String, modifier: Modifier = Modifier) {
     val signed = DesktopStrings.format("signed_by", name, fallback = "Signed by %1\$s")
     val nameAt = signed.indexOf(name)
     Text(
@@ -475,7 +475,7 @@ private fun ForkSignedByCaption(name: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ForkSignatureImage(signature: ForkArtistSignature, image: ImageBitmap, name: String, modifier: Modifier) {
+internal fun ForkSignatureImage(signature: ForkArtistSignature, image: ImageBitmap, name: String, modifier: Modifier) {
     Image(
         BitmapPainter(image),
         contentDescription = name,
@@ -529,7 +529,7 @@ internal fun BoxScope.ForkSignedName(
 
 private const val SIGNATURE_SCALE = 0.7f
 
-private fun signatureAspect(signature: ForkArtistSignature, image: ImageBitmap): Float =
+internal fun signatureAspect(signature: ForkArtistSignature, image: ImageBitmap): Float =
     (if (image.height > 0) image.width.toFloat() / image.height else signature.aspect).coerceIn(0.4f, 6f)
 
 /**

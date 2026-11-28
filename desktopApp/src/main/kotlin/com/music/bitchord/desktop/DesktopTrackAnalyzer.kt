@@ -220,6 +220,7 @@ internal class DesktopTrackAnalyzer(
             "automix: analysing '${song.title}' (${if (job.seconds > 0) "%.0fs".format(job.seconds) else "length from the audio"})" + // fork: an unknown length
                 if (trackId != song.videoId) " from ${local?.sourceId}'s copy" else if (local != null) " from the file" else if (ForkNavidrome.owns(song)) " from the server" else " from YouTube Opus", // fork: the server
         )
+        com.music.bitchord.playback.smart.automixv2.ForkAppleAnalysisStore.noteSong(song, job.seconds); com.music.bitchord.playback.smart.automixv2.ForkAppleAnalysisStore.prefetch(trackId) // fork: Apple's analysis looked up alongside the decode (apple-analysis.md rule 2)
         val serverCopy = if (local == null) ForkPreload.analysisCopy(song) else null // fork: one /rest/stream, not one per window
         val analysis = runCatching {
             val source = local ?: serverCopy?.let { DesktopStream(it.absolutePath) } ?: ForkNavidrome.stream(song).takeIf { ForkNavidrome.owns(song) } ?: youTubeOpus(song) ?: return@runCatching null // fork: a server's song is measured on its own audio; it has no YouTube id
@@ -287,6 +288,7 @@ internal class DesktopTrackAnalyzer(
         if (com.music.bitchord.playback.smart.ForkAnalysisProgress.tooLong(trackId, durationSeconds)) return null // fork: a length only the decode knew
         val features = samples
             .also { mono -> forkEvidence?.invoke(trackId, mono) ?: com.music.bitchord.playback.smart.automixv2.ForkV2EvidenceStore.measure(DesktopAnalysisRuntime.analysisHome(), trackId, mono, TrackFeatures.sampleRate) } // fork: Automix v2's whole-song evidence from this same buffer (the benchmark's kept apart)
+            .also { mono -> if (forkEvidence == null) com.music.bitchord.playback.smart.automixv2.ForkAppleAnalysisStore.check(trackId, mono, TrackFeatures.sampleRate, durationSeconds) } // fork: Apple's beats checked against this copy's onsets (apple-analysis.md rules 3-4; not in the benchmark)
             .let { TrackFeatures.analyze(it, durationSeconds) }
             ?: return null
         if (cancelled()) return null
@@ -299,19 +301,20 @@ internal class DesktopTrackAnalyzer(
         }
         val headEnd = minOf(durationSeconds, HEAD_MODEL_WINDOWS * span - (HEAD_MODEL_WINDOWS - 1) * WINDOW_OVERLAP_SECONDS)
         val tailStart = max(0.0, durationSeconds - (TAIL_MODEL_WINDOWS * span - (TAIL_MODEL_WINDOWS - 1) * WINDOW_OVERLAP_SECONDS))
+        val forkApple = com.music.bitchord.playback.smart.automixv2.ForkAppleAnalysisStore.take(trackId, durationSeconds, ForkAnalysisWindows.windows(headEnd, tailStart, durationSeconds, span, WINDOW_OVERLAP_SECONDS)) // fork: Apple's beats and vocals in place of both models (apple-analysis.md rule 5)
         val regions = ArrayList<Region>()
         for ((from, to) in ForkAnalysisWindows.windows(headEnd, tailStart, durationSeconds, span, WINDOW_OVERLAP_SECONDS)) {
             // An abort leaves a window missing, which would be published as one the models found
             // nothing in: a result put together out of a half-finished pass is worse than none.
             if (cancelled()) return null
-            region(stream, from, to, features)?.let(regions::add)
+            region(stream, from, to, features, forkVocals = forkApple == null)?.let(regions::add) // fork: no vocal model when Apple's mask is used
         }
         if (cancelled()) return null
 
         // fork: Beat This! over one 59 s span at each end, as the phone's analyser (ForkBeatSpans); was the vocal windows' beats seamed
         val (headSpan, tailSpan) = com.music.bitchord.playback.smart.ForkBeatSpans.spans(durationSeconds)
-        val headSide = forkBeatSpan(stream, headSpan)
-        val tailSide = if (tailSpan == null) headSide else forkBeatSpan(stream, tailSpan)
+        val headSide = if (forkApple != null) forkApple.headSide else forkBeatSpan(stream, headSpan) // fork: Apple's beat track when its analysis is used
+        val tailSide = if (forkApple != null) forkApple.tailSide else if (tailSpan == null) headSide else forkBeatSpan(stream, tailSpan) // fork: Apple's
         if (cancelled()) return null
         val head = headSide?.let(ForkAnalysisWindows::grid)
         val tail = tailSide?.let(ForkAnalysisWindows::grid)
@@ -349,7 +352,7 @@ internal class DesktopTrackAnalyzer(
             vocalProbability = features.vocalProbability,
             headBeats = headSide,
             tailBeats = tailSide,
-            vocalWindows = regions.mapNotNull { it.vocalWindow },
+            vocalWindows = forkApple?.vocalWindows ?: regions.mapNotNull { it.vocalWindow }, // fork: Apple's vocal mask when its analysis is used
             levelWindows = regions.mapNotNull { it.levelWindow },
         )
     }
@@ -418,7 +421,7 @@ internal class DesktopTrackAnalyzer(
     )
 
     /** One window decoded in stereo at 44.1 kHz from its own decoder, and both models run over it. */
-    private fun region(stream: DesktopStream, from: Double, to: Double, features: TrackFeatures.Features): Region? {
+    private fun region(stream: DesktopStream, from: Double, to: Double, features: TrackFeatures.Features, forkVocals: Boolean = true): Region? { // fork: + forkVocals (false: Apple's vocal mask, ForkAppleAnalysisStore)
         val stereo = runCatching { ForkDesktopLoopMix.decodeRegion(stream, from, to, REGION_RATE) { !cancelled() } }
             .onFailure { if (!cancelled()) DesktopTrackLog.log("automix: window ${"%.0f".format(from)}-${"%.0f".format(to)}s skipped: ${it.message}") }
             .getOrNull() ?: return null
@@ -427,7 +430,7 @@ internal class DesktopTrackAnalyzer(
         val grid: BeatTracker.Grid? = null // fork: the beats run over ForkBeatSpans' 59 s spans (forkBeatSpan), not these windows
         if (cancelled()) return null
         val vocal = runCatching {
-            if (!VocalSpectrogram.available) return@runCatching null
+            if (!VocalSpectrogram.available || !forkVocals) return@runCatching null // fork: || !forkVocals
             // The model refuses anything wider than its graph; two frames of margin for a rate conversion's ±1.
             val maxSamples = ((VocalTracker.FIXED_FRAMES - 2) * VocalSpectrogram.hop / VocalSpectrogram.sampleRate * REGION_RATE)
                 .toInt().coerceAtMost(stereo.left.size)

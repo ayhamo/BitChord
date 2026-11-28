@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -46,6 +45,12 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeJoin
@@ -96,6 +101,8 @@ import com.music.bitchord.playback.smart.automixv2.ForkV2MixFile
 import com.music.bitchord.playback.smart.automixv2.ForkV2MixOverride
 import com.music.bitchord.playback.smart.automixv2.ForkV2OverrideStore
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -107,16 +114,22 @@ import kotlin.math.roundToLong
  * Auto/Loop/Blend/Filter/Fade and Length 4-32).
  *
  * Behaviour and wording follow the extension's overview (src/automix-overview.js) and the phone
- * patches (MixOverview.java: chips, a folded Customize, pinch zoom and long-press snapping); the look
- * stays BitChord's popup: its dark card, its frame blue, the decks coloured from the artwork.
+ * patches (MixOverview.java: chips, a folded Customize, pinch zoom and long-press snapping). The look
+ * is Spotify's mix editor (editor.md §14, asked for 2026-11-28, revised the same day in spec c519759 +
+ * c06a9e6 with colours sampled from Spotify's screenshots): one #121212 card with the playing song's
+ * row above the stacked waveforms (Spotify's three bands, dimmed only where unheard) and the next
+ * song's below, a 7.5% white mix window with no border instead of the blue frame, 2.5 px solid lane
+ * lines in Spotify's colours, a #464646 rounded ▶/■ in the window for Preview, an "N bars ⌄" pill on
+ * the window's bottom edge for the length, a green playhead, the legend kept under the card. Only the
+ * look: every control and rule of §1-§13 stays (ForkEditorCard.kt holds the card's own pieces).
  *
  * Three pieces, each hooked into upstream's MixViewPopup by one line:
  *  - [ForkTransitionHeader]: what the mix is ("Auto · Blend · 8 bars · 124 BPM · 15.5 s"), the
  *    Custom badge, "analysing the next song…".
- *  - [forkEditorDecks]: the two songs on the mix's own clock, drawn from Automix v2's plan
- *    (plan.curves: volume, EQ, effect lanes) instead of upstream's sampled faders, with the window
- *    dragged per song. Upstream's decks draw anything else (BitChord's style, a loop mix, a song
- *    still being analysed).
+ *  - [forkEditorCard]: the card (both songs' rows and the two songs on the mix's own clock, drawn
+ *    from Automix v2's plan: plan.curves' volume, EQ, filter, effects lanes), with the window dragged
+ *    per song, then the progress row and the legend. Upstream's rows and decks draw anything else
+ *    (BitChord's style, a loop mix, a song still being analysed).
  *  - [ForkTransitionEditor]: the controls and the note.
  *
  * The data is Automix v2's last plan ([ForkV2EditorFeed]) for the pair the popup shows, and the pair's
@@ -125,17 +138,44 @@ import kotlin.math.roundToLong
  * the controls are greyed and say so.
  */
 
-private val EditorBlue = Color(0xFF3A9BDC) // the popup's frame blue
-private val EditorChipOff = Color(0xFF2A2A2A) // the popup's chip grey
-private val EditorPanel = Color(0xFF1E1E1E)
-private val EditorNote = Color.White.copy(alpha = 0.55f)
+private val EditorBlue = Color(0xFF3A9BDC) // the popup's old frame blue: the progress row's bar only (editor.md §11)
+private val EditorChipOff = Color(0xFF2A2A2A) // the popup's chip grey, Spotify's too
 
-/** editor.md §2: the lanes' colours, the same in both apps. */
-private val VolumeColor = Color(0xFF4C8DFF)
-private val EqColor = Color(0xFFF5C542)
-private val EffectColor = Color(0xFFA779FF)
-private val FxColor = Color(0xFFE8E8E8)
-private val LoopingColor = Color(0xFF5FD39A)
+/**
+ * Every chosen chip (presets, lane shapes, beat match, the window's Auto, the Draw row, Lock) and the Custom badge:
+ * white, read in black, as Spotify's selected chips (editor.md §14 rule 10, revised in spec c519759: chips no longer
+ * take their lane's or preset's colour when chosen; each Customize row leads with its lane's bar instead).
+ */
+private val EditorAccent = Color.White
+
+/** Secondary text: Spotify's grey (editor.md §14 rule 1). */
+private val EditorNote = Color(0xFFB3B3B3)
+
+/**
+ * The lanes' colours, sampled from Spotify's editor (editor.md §14 rule 5, revised in spec c519759; the first port had
+ * EQ pink and the filter white, which Spotify's screenshots show the other way round as yellow and pink): the drawing,
+ * the legend, the Customize rows' bars and point editing (§10) all use these, so a lane reads the same everywhere.
+ */
+internal val VolumeColor = Color(0xFF41ADDF) // sky blue
+internal val EqColor = Color(0xFFFFD035) // yellow: bass, mid and high
+internal val EffectColor = Color(0xFFEF97FF) // the Filter lane (`effect`: low-pass, high-pass, noise): pink
+internal val FxColor = Color(0xFFDADADA) // the Effects lane (echo, reverb, delay sends): grey-white
+internal val LoopingColor = Color(0xFFFFA500) // orange (a shape only, §13: its colour shows in its Customize row)
+
+/**
+ * editor.md §14 rule 3 (revised): Spotify's three bands, back to front: low deep blue, mid brown whose outer 1 px is
+ * orange ([WaveMidEdge], also the legend's Mid swatch, the one that reads at swatch size), high warm grey in front.
+ */
+internal val WaveLow = Color(0xFF1432B4)
+internal val WaveMid = Color(0xFF844C1A)
+internal val WaveMidEdge = Color(0xFFC68434)
+internal val WaveHigh = Color(0xFFCBC3B3)
+
+/** editor.md §14 rule 1: the card's colour, which point editing's handles are filled with (rule 5). */
+internal val EditorCardColor = Color(0xFF121212)
+
+/** editor.md §14 rule 9: the playhead's green (white before). */
+private val PlayheadGreen = Color(0xFF1ED760)
 
 /** A lane's colour (editor.md §2, §12, §13). */
 private fun laneColor(lane: String) = when (lane) {
@@ -146,15 +186,56 @@ private fun laneColor(lane: String) = when (lane) {
     else -> EffectColor
 }
 
-/** editor.md §2: each preset's chip colour (Auto and Custom: the frame's). */
-private val PresetColors = mapOf(
-    "auto" to EditorBlue, "smooth" to VolumeColor, "rise" to EffectColor, "blend" to EqColor, "wave" to EffectColor,
-    "melt" to EffectColor, "slam" to Color(0xFFE5534B), "loop" to Color(0xFF3FB950), "custom" to EditorBlue,
-    "afterglow" to EffectColor, "surge" to EffectColor, "dissolve" to EffectColor, "none" to EditorBlue,
-)
+/**
+ * editor.md §14 rule 3 (revised): the parts of a song that are not heard (the playing song after the window, the next
+ * song before it) at 25%; everything heard, the window included, at full colour, as Spotify's editor draws it.
+ */
+private const val EditorSilentAlpha = 0.25f
 
-private const val EditorSilentAlpha = 0.32f
+/**
+ * A band's colour dimmed onto the card ([EditorSilentAlpha] of it over #121212), worked out here rather than drawn
+ * translucent, so overlapping bands don't show through each other where a song is unheard (audit 2026-11-28 #15,
+ * extension b2c2cca's DIM table). Opaque.
+ */
+internal fun dimOnCard(c: Color): Color {
+    fun ch(v: Float, card: Float) = v * EditorSilentAlpha + card * (1 - EditorSilentAlpha)
+    return Color(ch(c.red, EditorCardColor.red), ch(c.green, EditorCardColor.green), ch(c.blue, EditorCardColor.blue), 1f)
+}
+
+/** The bands' colours, heard and dimmed (low, mid, mid's edge, high), worked out once. */
+private class WavePalette(val low: Color, val mid: Color, val midEdge: Color, val high: Color)
+private val WaveHeardPalette by lazy { WavePalette(WaveLow, WaveMid, WaveMidEdge, WaveHigh) }
+private val WaveDimPalette by lazy { WavePalette(dimOnCard(WaveLow), dimOnCard(WaveMid), dimOnCard(WaveMidEdge), dimOnCard(WaveHigh)) }
+
+/**
+ * editor.md §14 rule 11: each waveform column is the loudest moment of the time it covers and 50 ms each side of it
+ * (the extension's HOLD of 2 frames at 40 per second), so the columns join into a solid envelope like Spotify's
+ * instead of the jagged single-bin peaks the first port drew.
+ */
+private const val WaveHoldSec = 0.05
+
+/**
+ * The loudest of [bins] from [from] to [to] (inclusive) widened by [hold] bins each side, clamped to the array; 0
+ * for an empty array. A column's height (editor.md §14 rule 11).
+ */
+internal fun wavePeak(bins: FloatArray, from: Int, to: Int, hold: Int): Float {
+    if (bins.isEmpty()) return 0f
+    val a = (minOf(from, to) - hold).coerceAtLeast(0)
+    val b = (maxOf(from, to) + hold).coerceAtMost(bins.size - 1)
+    var m = 0f
+    for (j in a..b) if (bins[j] > m) m = bins[j]
+    return m
+}
+
+/** editor.md §14 rule 3: whether a moment of the mix's clock [t] is heard from the playing song ([out]) or the next. */
+internal fun waveHeard(out: Boolean, t: Double, D: Double): Boolean = if (out) t <= D else t >= 0
 private val EditorDecksHeight = 196.dp
+
+/** How far the window's bottom edge sits above the picture's foot ([drawEditorDecks]: the 10 dp gap less the 4 dp the box reaches past the lane). */
+private val WindowFootInset = 6.dp
+
+/** The space left under the picture for the length pill's lower half (editor.md §14 rule 7: it sits on the window's edge). */
+private val PillRoom = 10.dp
 
 /** A drag of one song under the mix's frame, while the finger (or mouse) is down. */
 internal class EditorDrag(
@@ -194,6 +275,14 @@ internal object ForkEditorUi {
     var repeatLen by mutableStateOf("2")
 
     /**
+     * The pair whose Preview was started from the round play button (editor.md §14 rule 6): it shows ■ while the
+     * preview plays toward the mix, as it does while the mix plays. Dropped by ■, and when the popup shows another
+     * pair (the mix played and the song moved on, or the queue changed). Kept through a close, since the preview
+     * keeps playing toward the mix behind the closed popup.
+     */
+    var previewing by mutableStateOf<String?>(null)
+
+    /**
      * The popup closed: the drawing's tools start afresh next time (the extension's hide()). The replace question and a
      * song drag go too: both name the pair they were for, and a question left open at the close came back on the next
      * opening, over any pair, with its Yes still saving into the old one (audit 2026-11-26 3a #8).
@@ -220,6 +309,7 @@ internal object ForkEditorUi {
     fun showing(pair: String?) {
         if (pair == null) return
         if (shownPair != null && pair != shownPair) stopDrawing()
+        if (previewing != null && previewing != pair) previewing = null
         shownPair = pair
     }
 
@@ -526,10 +616,10 @@ internal fun ForkTransitionHeader(view: MixTransitionView?, live: Boolean) {
             Spacer(Modifier.width(8.dp))
             Text(
                 "Custom",
-                color = Color.White,
+                color = Color(0xFF151515),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(EditorBlue).padding(horizontal = 8.dp, vertical = 2.dp),
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(EditorAccent).padding(horizontal = 8.dp, vertical = 2.dp),
             )
         }
     }
@@ -548,7 +638,7 @@ private class Zoom(val f0: Double, val f1: Double)
 internal fun editorSized(width: Float, height: Float): Boolean = width > 0f && height > 0f
 
 /**
- * Where the bars chip's left edge goes: centred on [mid], kept 2 px inside the picture. A picture
+ * Where the length pill's (once the bars chip's) left edge goes: centred on [mid], kept 2 px inside the picture. A picture
  * narrower than the chip (a first layout pass, a narrow window) centres it instead: the clamp's
  * range was empty there and `coerceIn` threw.
  */
@@ -556,18 +646,118 @@ internal fun chipLeft(mid: Float, chipWidth: Float, width: Float): Float =
     if (width < chipWidth + 4f) (width - chipWidth) / 2 else (mid - chipWidth / 2).coerceIn(2f, width - chipWidth - 2f)
 
 /**
- * Upstream's MixDecks asks this first: true when it drew the editor's decks (Automix v2 planned the
- * pair the popup shows, both songs are analysed, and it isn't a loop mix), false to draw its own.
- * [outColors] / [inColors]: each deck's low, mid and high colours from its artwork.
+ * Whether the editor's card draws the pair the popup shows: Automix v2 planned it, both songs are analysed, and it
+ * isn't a loop mix. Anything else is upstream's rows and decks, as before. [ForkTransitionEditor] asks it too: where
+ * the card isn't drawn, the controls keep the progress row, the Length row and "▶ Preview" that the card otherwise
+ * holds (its pill and play button), so no control of §1-§13 is lost on a loop mix or while a song is analysed.
+ */
+private fun cardDraws(view: MixTransitionView?, m: EditorModel): Boolean =
+    view != null && ForkMixPicks.active && !view.outgoing.analysing && !view.incoming.analysing && m.feed != null && !m.playsLoop
+
+/**
+ * Upstream's MixViewContent asks this first: true when it drew the editor's card (editor.md §14: the songs' rows,
+ * the waveforms on the mix's clock, the play button, the length pill, the progress row and the legend), false to
+ * draw its own rows and decks ([cardDraws]).
  */
 @Composable
-internal fun forkEditorDecks(view: MixTransitionView, progress: State<Float>, live: Boolean, outColors: List<Color>, inColors: List<Color>): Boolean {
+internal fun forkEditorCard(view: MixTransitionView, progress: State<Float>, live: Boolean): Boolean {
     if (!ForkMixPicks.active || view.outgoing.analysing || view.incoming.analysing) return false
     val m = editorModel(view, live)
     val f = m.feed ?: return false
-    if (m.playsLoop) return false
-    EditorDecks(view, m, f, progress, live, outColors, inColors)
+    if (!cardDraws(view, m)) return false
+    val clock = rememberMixClock(m, f, progress, live)
+    val inProgress by PlayerSettings.smartMixInProgress.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxWidth()) {
+        EditorCardBox(Modifier.padding(horizontal = 14.dp)) {
+            EditorSongRow(view.outgoing, Modifier.padding(horizontal = 12.dp))
+            Spacer(Modifier.height(10.dp))
+            EditorDecks(view, m, f, progress, live)
+            Spacer(Modifier.height(8.dp))
+            EditorSongRow(view.incoming, Modifier.padding(horizontal = 12.dp))
+        }
+        // editor.md §14 rule 10: the progress row between the drawing and the legend; not greyed with the controls
+        ForkProgressRow(hidden = live || inProgress, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp))
+        EditorLegend(clock.value, EditorNote, Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp))
+    }
     return true
+}
+
+/** "Mix in 0:12", "Mixing · 0:03 / 0:16": the mix's clock, as derived state off the progress. */
+@Composable
+private fun rememberMixClock(m: EditorModel, f: ForkV2EditorFeed.Planned, progress: State<Float>, live: Boolean): State<String> {
+    val plan = f.plan
+    val D = max(0.5, plan.durationSec)
+    val positionSec = m.planned?.positionSec ?: Double.NaN
+    return remember(D, live, positionSec, plan.mixOutTrackTime) {
+        derivedStateOf {
+            val at = if (live) progress.value * D else positionSec - plan.mixOutTrackTime
+            G.mixClock(at, D)
+        }
+    }
+}
+
+/** When the playing song's Preview starts (song seconds), and whether it may be pressed now (editor.md §6). */
+private class PreviewPlan(val atSec: Double?, val can: Boolean)
+
+/** Preview: the existing rule (ForkMixPicks): only while the mix is more than 25 s off and the plan is editable. */
+private fun previewPlan(m: EditorModel): PreviewPlan {
+    val previewAt = when {
+        m.planned == null -> null
+        m.playsLoop -> m.loop?.loopStartSec?.minus(ForkMixPicks.PREVIEW_LOOP_LEAD_SEC)
+        else -> m.planned.previewAtSec
+    }
+    val leftSec = when {
+        m.planned == null || previewAt == null -> null
+        m.playsLoop -> previewAt + ForkMixPicks.PREVIEW_LOOP_LEAD_SEC - m.planned.positionSec
+        else -> previewAt + ForkMixPicks.PREVIEW_BLEND_LEAD_SEC - m.planned.positionSec
+    }
+    val can = m.editable && !m.mixing && previewAt != null && previewAt > 0 && leftSec != null &&
+        leftSec >= ForkMixPicks.PREVIEW_MIN_LEFT_SEC && ForkMixPicks.seek != null
+    return PreviewPlan(previewAt, can)
+}
+
+/** Preview pressed: the playing song moved to just before the mix, as the old "▶ Preview" chip did. */
+private fun startPreview(m: EditorModel, p: PreviewPlan, fromPlayButton: Boolean) {
+    val at = p.atSec ?: return
+    if (!p.can) return
+    ForkMixPicks.seek?.invoke((at * 1000).roundToLong().coerceAtLeast(0L))
+    if (fromPlayButton) ForkEditorUi.previewing = m.pairKey
+}
+
+/**
+ * The length pill's words (editor.md §14 rule 7): "{N} bars", "Auto · {N} bars" while no length is picked, the
+ * loop's total bars for a loop mix or a Loop pick ([loopPick]: no "Auto", audit 2026-11-28 #18, extension b2c2cca),
+ * and "{D} s" for a plan with no bars (a crossfade-style one), whatever length was picked. The chevron (⌄) is drawn
+ * beside the words by [LengthPill], as the extension's pill draws it (build be08bd6), not typed into them.
+ */
+internal fun lengthPillText(style: String, bars: Int, durationSec: Double, picked: Boolean, loopPick: Boolean = false): String {
+    if (style == "crossfade" || bars <= 0) return String.format(java.util.Locale.ROOT, "%.1f s", durationSec)
+    val n = if (bars == 1) "1 bar" else "$bars bars"
+    return if (picked || loopPick || style == "loop") n else "Auto · $n"
+}
+
+/** The pill and its list: §6's length choices (Auto, 2 … 32), each enabled as the Length chips were. */
+@Composable
+private fun EditorLengthPill(m: EditorModel, f: ForkV2EditorFeed.Planned, modifier: Modifier = Modifier) {
+    val picked = m.ov?.bars ?: 0
+    val on = m.editable
+    LengthPill(
+        // a loop plan's length is its loop's total bars (the extension's mix.loop.totalBars), else the plan's bars
+        text = lengthPillText(
+            f.plan.style,
+            f.plan.loop?.totalBars?.takeIf { f.plan.style == "loop" && it > 0 } ?: f.plan.bars,
+            max(0.5, f.plan.durationSec),
+            picked > 0,
+            loopPick = m.preset == "loop",
+        ),
+        options = listOf(0) + ForkV2MixOverride.BARS.toList(),
+        label = { b -> if (b == 0) "Auto" else if (b == 1) "1 bar" else "$b bars" },
+        selected = picked,
+        enabled = { b -> on && !(m.isLoop && b != 0) },
+        pillEnabled = on,
+        onPick = { b -> edit(m, false) { this.bars = b } },
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -577,8 +767,6 @@ private fun EditorDecks(
     f: ForkV2EditorFeed.Planned,
     progress: State<Float>,
     live: Boolean,
-    outColors: List<Color>,
-    inColors: List<Color>,
 ) {
     val plan = f.plan
     val D = max(0.5, plan.durationSec)
@@ -586,7 +774,6 @@ private fun EditorDecks(
     val pairKey = m.pairKey!!
     val zoom: MutableState<Zoom> = remember(pairKey) { mutableStateOf(Zoom(0.0, 1.0)) }
     val drag = ForkEditorUi.drag?.takeIf { it.pair == pairKey }
-    val measurer = rememberTextMeasurer()
     val haptics = LocalHapticFeedback.current
     val touch = drawerFollowsListScroll
     val model by rememberUpdatedState(m)
@@ -600,16 +787,23 @@ private fun EditorDecks(
     val focus = remember { FocusRequester() }
     val lastTap = remember { mutableStateOf<Pair<Long, Offset>?>(null) }
     val positionSec = m.planned?.positionSec ?: Double.NaN
-    val clock by remember(D, live, positionSec, plan.mixOutTrackTime) {
-        derivedStateOf {
-            val at = if (live) progress.value * D else positionSec - plan.mixOutTrackTime
-            G.mixClock(at, D)
-        }
+    // the window's middle as a fraction of the picture's width, for the play button and the pill (read at layout)
+    fun windowMid(): Float {
+        val z = zoom.value
+        val all = D + 2 * pad
+        val t0 = -pad + z.f0 * all
+        val t1 = -pad + z.f1 * all
+        return ((D / 2 - t0) / (t1 - t0)).toFloat()
     }
-    val bars = plan.bars
-    val chip = if (plan.style == "crossfade" || bars <= 0) "${plan.durationSec.roundToInt()} s" else if (bars == 1) "1 bar" else "$bars bars"
+    val preview = previewPlan(m)
+    val inProgress by PlayerSettings.smartMixInProgress.collectAsStateWithLifecycle()
+    // editor.md §14 rule 6: ■ while the mix plays, or while its Preview plays toward it
+    val stop = live || inProgress || ForkEditorUi.previewing == pairKey
+    val density = LocalDensity.current
 
-    Column(Modifier.fillMaxWidth()) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val widthPx = constraints.maxWidth.toFloat()
+        Column(Modifier.fillMaxWidth()) {
         Canvas(
             Modifier
                 .fillMaxWidth()
@@ -807,53 +1001,75 @@ private fun EditorDecks(
             val all = D + 2 * pad
             val t0 = -pad + z.f0 * all
             val t1 = -pad + z.f1 * all
-            drawEditorDecks(view, f, drag, D, t0, t1, outColors, inColors)
+            drawEditorDecks(view, f, drag, D, t0, t1)
             activeDrawKey(m)?.let { key -> drawPoints(m, f, key, D, t0, t1) }
-            // the bars chip between the lanes, under the middle of the frame
-            val x0 = xOf(0.0, t0, t1)
-            val x1 = xOf(D, t0, t1)
-            val text = measurer.measure(chip, TextStyle(color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium))
-            val cw = text.size.width + 20.dp.toPx()
-            val ch = text.size.height + 6.dp.toPx()
-            val cx = chipLeft((x0 + x1) / 2, cw, size.width)
-            drawRoundRect(Color(0xFF2A2A2A), Offset(cx, size.height / 2 - ch / 2), Size(cw, ch), CornerRadius(ch / 2))
-            drawText(text, topLeft = Offset(cx + 10.dp.toPx(), size.height / 2 - text.size.height / 2))
-            // the playhead, on the mix's clock; gone once the mix is over
+            // the playhead, on the mix's clock, across both waveforms (editor.md §14 rule 9: 2.5 px, green); gone once
+            // the mix is over
             val at = if (live) progress.value * D else positionSec - plan.mixOutTrackTime
             if (!at.isNaN() && at in t0..t1 && (live || at < 0)) {
                 val x = xOf(at, t0, t1)
-                drawLine(Color.White.copy(alpha = 0.9f), Offset(x, 4.dp.toPx()), Offset(x, size.height - 4.dp.toPx()), 1.5.dp.toPx())
+                drawLine(PlayheadGreen, Offset(x, 4.dp.toPx()), Offset(x, size.height - 4.dp.toPx()), 2.5.dp.toPx())
             }
         }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LaneKey("Volume", VolumeColor)
-            LaneKey("EQ", EqColor)
-            LaneKey("Filter", EffectColor)
-            LaneKey("Effects", FxColor)
-            Spacer(Modifier.weight(1f))
-            Text(clock, color = EditorNote, fontSize = 11.sp, maxLines = 1)
+        // room under the picture for the lower half of the length pill, which sits on the window's bottom edge
+        Spacer(Modifier.height(PillRoom))
+        }
+        // editor.md §14 rule 7 (revised): the length pill centred on the window's bottom edge, half over it (the
+        // extension's pill moved from under the window onto its edge); kept inside the picture. Laid after the
+        // picture, so a press on the pill reaches it, not the drag under it.
+        var pillWidth by remember { mutableIntStateOf(0) }
+        var pillHeight by remember { mutableIntStateOf(0) }
+        val windowFoot = with(density) { (EditorDecksHeight - WindowFootInset).toPx() }
+        EditorLengthPill(
+            m,
+            f,
+            Modifier
+                .offset {
+                    IntOffset(
+                        chipLeft(windowMid() * widthPx, pillWidth.toFloat(), widthPx).roundToInt(),
+                        (windowFoot - pillHeight / 2f).roundToInt(),
+                    )
+                }
+                .onSizeChanged {
+                    pillWidth = it.width
+                    pillHeight = it.height
+                },
+        )
+        // editor.md §14 rule 6: Spotify's rounded play button centred on the window, between the two waveforms;
+        // Preview where the overview has one (an editable plan), ■ pausing the player while the mix or its Preview
+        // plays
+        if (m.editable) {
+            val rw = with(density) { (PlayButtonWidth / 2).toPx() }
+            val r = with(density) { (PlayButtonHeight / 2).toPx() }
+            val mid = with(density) { (EditorDecksHeight / 2).toPx() }
+            EditorPlayButton(
+                stop = stop,
+                enabled = stop || preview.can,
+                onClick = {
+                    if (stop) {
+                        ForkEditorUi.previewing = null
+                        ForkMixPicks.pause?.invoke()
+                    } else {
+                        startPreview(model, preview, fromPlayButton = true)
+                    }
+                },
+                modifier = Modifier.offset { IntOffset((windowMid() * widthPx - rw).roundToInt(), (mid - r).roundToInt()) },
+            )
         }
     }
-}
-
-@Composable
-private fun LaneKey(label: String, color: Color) {
-    Box(Modifier.size(7.dp).clip(CircleShape).background(color))
-    Spacer(Modifier.width(4.dp))
-    Text(label, color = EditorNote, fontSize = 11.sp)
-    Spacer(Modifier.width(10.dp))
 }
 
 private fun DrawScope.xOf(t: Double, t0: Double, t1: Double): Float = ((t - t0) / (t1 - t0) * size.width).toFloat()
 
 /**
- * Both songs on the mix's clock (automix-overview.js drawStatic, in BitChord's look): A on top, B
- * under it, each its three-band waveform, upstream's frame over the mix, the beat grid inside it,
- * and the plan's curves: volume along each lane's floor, the shelves (0 dB at the top, −18 at the
- * bottom) and the filters (dashed, log Hz). A dragged song is drawn where it would mix.
+ * Both songs on the mix's clock (automix-overview.js drawStatic, build be08bd6, in Spotify's look, editor.md §14
+ * rules 3-5 as revised in spec c519759 + c06a9e6): A on top, B under it, each Spotify's three bands drawn back to
+ * front (low, mid with its 1 px orange edge, high) on the card's own background (no grey well), each column the
+ * loudest moment around it ([wavePeak]), dimmed to 25% only where unheard ([waveHeard]); the window a lighter rounded
+ * box over both (white 7.5%, 8 px corners, no border), the faint beat grid inside it only (bars 6%, beats 3%); and the
+ * plan's curves as solid 2.5 px lines inside the window: volume along each lane's floor, the shelves (0 dB at the
+ * top, −18 at the bottom), the filters (log Hz: a geometric sweep is a straight diagonal) and the effects' sends. A
+ * dragged song is drawn where it would mix.
  */
 private fun DrawScope.drawEditorDecks(
     view: MixTransitionView,
@@ -862,8 +1078,6 @@ private fun DrawScope.drawEditorDecks(
     D: Double,
     t0: Double,
     t1: Double,
-    outColors: List<Color>,
-    inColors: List<Color>,
 ) {
     val plan = f.plan
     val w = size.width
@@ -873,18 +1087,21 @@ private fun DrawScope.drawEditorDecks(
     val x0 = xOf(0.0, t0, t1)
     val x1 = xOf(D, t0, t1)
     fun t(x: Float): Double = t0 + (x / w) * (t1 - t0)
+    val boxTop = tops[0] - 4.dp.toPx()
+    val boxBottom = tops[1] + laneH + 4.dp.toPx()
+    val corner = CornerRadius(8.dp.toPx())
 
-    // the grey well behind the mix
-    drawRoundRect(EditorPanel.copy(alpha = 0.85f), Offset(x0, 0f), Size(x1 - x0, size.height), CornerRadius(14.dp.toPx()))
+    // the window's fill under the waveforms, so they keep their own colours inside it
+    drawRoundRect(Color.White.copy(alpha = 0.075f), Offset(x0, boxTop), Size(x1 - x0, boxBottom - boxTop), corner)
 
-    // the beat grid inside the frame
+    // the beat grid inside the window, faint as Spotify's
     if (plan.style != "crossfade" && plan.bpm > 0) {
         val b = 60 / plan.bpm
         var k = 0
         while (k * b <= D + 1e-6) {
             val x = xOf(k * b, t0, t1)
             if (x in 0f..w) {
-                drawLine(Color.White.copy(alpha = if (k % 4 == 0) 0.14f else 0.06f), Offset(x, tops[0]), Offset(x, tops[1] + laneH), 1.dp.toPx())
+                drawLine(Color.White.copy(alpha = if (k % 4 == 0) 0.06f else 0.03f), Offset(x, boxTop), Offset(x, boxBottom), 1.dp.toPx())
             }
             k++
         }
@@ -899,79 +1116,91 @@ private fun DrawScope.drawEditorDecks(
         t > D -> if (out) 0.0 else 1.0
         else -> G.curveAt((if (out) curves?.out else curves?.`in`)?.get("gain"), t, false, if (out) 1 - t / D else t / D)
     }
+    // editor.md §14 rule 5: every lane 2.5 px and solid
+    val lineWidth = 2.5.dp.toPx()
+    val edge = 1.dp.toPx()
 
     for (lane in 0..1) {
         val out = lane == 0
         val deck = if (out) view.outgoing else view.incoming
-        val colors = if (out) outColors else inColors
         val top = tops[lane]
         val centre = top + laneH / 2
         val half = laneH / 2 * 0.86f
         val bins = deck.low.size
         if (bins > 0 && deck.waveEnd > deck.waveStart) {
             val perBin = (deck.waveEnd - deck.waveStart) / bins
+            val hold = ceil(WaveHoldSec / perBin - 1e-9).toInt().coerceAtLeast(0)
             val step = 2.dp.toPx()
+            fun binOf(song: Double): Int = floor((song - deck.waveStart) / perBin).toInt()
             var x = 0f
             while (x < w) {
                 val tm = t(x + step / 2)
                 // (the plan's rates in the window for any style, each song's playlist speed outside it: spotify-mixes.md rule 10)
-                val song = G.songAt(out, tm, D, if (out) outBase else inBase, late, plan)
-                val i = ((song - deck.waveStart) / perBin).toInt()
+                val base = if (out) outBase else inBase
+                val song = G.songAt(out, tm, D, base, late, plan)
+                val i = binOf(song)
                 if (song >= deck.waveStart && i in 0 until bins) {
-                    val silent = if (out) tm > D else tm < 0
-                    val a = when {
-                        silent -> EditorSilentAlpha
-                        tm in 0.0..D -> 0.55f + 0.45f * gain(out, tm).toFloat().coerceIn(0f, 1f)
-                        else -> 1f
+                    // §14 rule 11: the loudest moment of the time the column covers, and 50 ms each side of it
+                    val end = G.songAt(out, t(x + step), D, base, late, plan)
+                    val i1 = (ceil((end - deck.waveStart) / perBin).toInt() - 1).coerceIn(i, bins - 1)
+                    // §14 rule 3: dimmed only where unheard (A after the window, B before it), pre-blended (#15)
+                    val pal = if (waveHeard(out, tm, D)) WaveHeardPalette else WaveDimPalette
+                    val lo = wavePeak(deck.low, i, i1, hold) * half
+                    val mi = wavePeak(deck.mid, i, i1, hold) * half
+                    val hi = wavePeak(deck.high, i, i1, hold) * half
+                    // Spotify's order, back to front: low, mid (brown inside its 1 px orange edge), high
+                    column(x, step, centre, lo, pal.low)
+                    if (mi > 0.5f) {
+                        column(x, step, centre, mi, pal.midEdge)
+                        if (mi > edge) column(x, step, centre, mi - edge, pal.mid)
                     }
-                    val cw = step + 0.6f
-                    column(x, cw, centre, deck.low[i] * half, colors[0].copy(alpha = a))
-                    column(x, cw, centre, deck.mid[i] * half, colors[1].copy(alpha = a))
-                    column(x, cw, centre, deck.high[i] * half, colors[2].copy(alpha = a))
+                    column(x, step, centre, hi, pal.high)
                 }
                 x += step
             }
         } else {
-            drawLine(colors[1].copy(alpha = 0.35f), Offset(0f, centre), Offset(w, centre), 1.dp.toPx())
+            drawLine(WaveMidEdge.copy(alpha = 0.35f), Offset(0f, centre), Offset(w, centre), 1.dp.toPx())
         }
 
-        // the volume lane, the whole width: full before the mix on A, silent before it on B
-        val floor = top + laneH - 1
-        val span = laneH - 4
-        val line = Path()
-        var x = 0f
-        while (x <= w) {
-            val y = (floor - gain(out, t(x)) * span).toFloat()
-            if (x == 0f) line.moveTo(x, y) else line.lineTo(x, y)
-            x += 2f
-        }
-        drawPath(line, VolumeColor, style = Stroke(1.5.dp.toPx()))
-
-        // the EQ and effect lanes, inside the frame
-        val side = if (out) curves?.out else curves?.`in`
-        if (side != null) {
-            val dashed = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
-            fun lane(pts: Array<DoubleArray>?, color: Color, geo: Boolean, height: (Double) -> Double) {
-                if (pts == null || pts.isEmpty()) return
-                val p = Path()
-                val from = max(0f, x0)
-                val to = minOf(w, x1)
-                var px = from
-                var first = true
-                while (px <= to) {
-                    val y = (top + 2 + (1 - height(G.curveAt(pts, t(px), geo, 0.0))) * (laneH - 6)).toFloat()
-                    if (first) p.moveTo(px, y) else p.lineTo(px, y)
-                    first = false
-                    px += 2f
-                }
-                drawPath(p, color, style = Stroke(1.5.dp.toPx(), pathEffect = if (geo) dashed else null))
+        // the lanes, inside the window only (§14 rule 5)
+        clipRect(max(0f, x0), top, minOf(w, x1), top + laneH) {
+            // the volume lane along the lane's floor
+            val floor = top + laneH - 1
+            val span = laneH - 4
+            val line = Path()
+            var x = max(0f, x0)
+            var first = true
+            while (x <= minOf(w, x1) + 2f) {
+                val y = (floor - gain(out, t(x)) * span).toFloat()
+                if (first) line.moveTo(x, y) else line.lineTo(x, y)
+                first = false
+                x += 2f
             }
-            clipRect(0f, top, w, top + laneH) {
+            drawPath(line, VolumeColor, style = Stroke(lineWidth))
+
+            // the EQ, filter and effects lanes
+            val side = if (out) curves?.out else curves?.`in`
+            if (side != null) {
+                fun lane(pts: Array<DoubleArray>?, color: Color, geo: Boolean, height: (Double) -> Double) {
+                    if (pts == null || pts.isEmpty()) return
+                    val p = Path()
+                    val from = max(0f, x0)
+                    val to = minOf(w, x1)
+                    var px = from
+                    var firstPt = true
+                    while (px <= to) {
+                        val y = (top + 2 + (1 - height(G.curveAt(pts, t(px), geo, 0.0))) * (laneH - 6)).toFloat()
+                        if (firstPt) p.moveTo(px, y) else p.lineTo(px, y)
+                        firstPt = false
+                        px += 2f
+                    }
+                    drawPath(p, color, style = Stroke(lineWidth))
+                }
                 lane(side["bassDb"], EqColor, false, G::dbHeight)
                 lane(side["highDb"], EqColor.copy(alpha = 0.67f), false, G::dbHeight)
                 lane(side["midDb"], EqColor.copy(alpha = 0.47f), false, G::dbHeight)
                 lane(side["lowpassHz"], EffectColor, true, G::lowpassHeight)
-                lane(side["highpassHz"], EffectColor, true, G::highpassHeight)
+                lane(side["highpassHz"], EffectColor.copy(alpha = 0.67f), true, G::highpassHeight) // its second curve (§14 rule 5, extension b2c2cca)
                 // editor.md §12 rule 6: the noise and the sends 0 at the lane's bottom, 1 at its top
                 lane(side["noise"], EffectColor.copy(alpha = 0.67f), false) { it }
                 lane(side["echoSend"], FxColor, false) { it }
@@ -979,26 +1208,16 @@ private fun DrawScope.drawEditorDecks(
                 lane(side["delaySend"], FxColor.copy(alpha = 0.53f), false) { it }
             }
         }
-
-        // upstream's frame: A's open on the left (it was already playing), B's on the right (it plays on)
-        val frame = Path().apply {
-            if (out) {
-                moveTo(x0, top)
-                lineTo(x1, top)
-                lineTo(x1, top + laneH)
-            } else {
-                moveTo(x0, top + laneH)
-                lineTo(x0, top)
-                lineTo(x1, top)
-            }
-        }
-        drawPath(frame, EditorBlue, style = Stroke(width = 2.5.dp.toPx(), join = StrokeJoin.Round))
     }
+
+    // (no border on the window: editor.md §14 rule 4, revised)
 }
 
 /**
  * The chosen curve over the decks (automix-overview.js drawPoints): bold in its lane's colour with its
- * points, on both decks' halves, inside the frame; the one being dragged white, as it moves.
+ * points, on both decks' halves, inside the frame. Each point is Spotify's handle (editor.md §14 rule 5, revised):
+ * a 10 px circle filled with the card's colour and ringed 2.5 px in the lane's colour; the one being dragged filled
+ * white, as it moves.
  */
 private fun DrawScope.drawPoints(m: EditorModel, f: ForkV2EditorFeed.Planned, key: String, D: Double, t0: Double, t1: Double) {
     val c = ForkV2Drawing.CURVES[key]!!
@@ -1023,8 +1242,9 @@ private fun DrawScope.drawPoints(m: EditorModel, f: ForkV2EditorFeed.Planned, ke
             drawPath(path, color, style = Stroke(2.5.dp.toPx(), join = StrokeJoin.Round))
             xy.forEachIndexed { i, o ->
                 val dragged = pd != null && pd.out == out && pd.i == i
-                drawCircle(if (dragged) Color.White else color, 4.dp.toPx(), o)
-                drawCircle(Color(0xFF15141C), 4.dp.toPx(), o, style = Stroke(1.dp.toPx()))
+                // 10 dp across with its ring: a 3.75 dp radius and a 2.5 dp stroke centred on it (audit 2026-11-28 #17)
+                drawCircle(if (dragged) Color.White else EditorCardColor, 3.75.dp.toPx(), o)
+                drawCircle(color, 3.75.dp.toPx(), o, style = Stroke(2.5.dp.toPx()))
             }
         }
     }
@@ -1071,18 +1291,10 @@ internal fun ForkTransitionEditor(live: Boolean, view: MixTransitionView?, modif
     }
 
     // Preview: the existing rule (ForkMixPicks): only while the mix is more than 25 s off
-    val previewAt = when {
-        m.planned == null -> null
-        m.playsLoop -> m.loop?.loopStartSec?.minus(ForkMixPicks.PREVIEW_LOOP_LEAD_SEC)
-        else -> m.planned.previewAtSec
-    }
-    val leftSec = when {
-        m.planned == null || previewAt == null -> null
-        m.playsLoop -> previewAt + ForkMixPicks.PREVIEW_LOOP_LEAD_SEC - m.planned.positionSec
-        else -> previewAt + ForkMixPicks.PREVIEW_BLEND_LEAD_SEC - m.planned.positionSec
-    }
-    val canPreview = on && !m.mixing && previewAt != null && previewAt > 0 && leftSec != null &&
-        leftSec >= ForkMixPicks.PREVIEW_MIN_LEFT_SEC && ForkMixPicks.seek != null
+    val preview = previewPlan(m)
+    // editor.md §14: the card holds the progress row, the length (its pill) and Preview (its play button); where it
+    // isn't drawn (a loop mix, a song still analysed, BitChord's style) they stay here as before
+    val card = cardDraws(view, m)
 
     val note = when {
         !m.styleOn -> "Pick Automix v2 in Settings to edit the mix for each pair of songs."
@@ -1113,7 +1325,7 @@ internal fun ForkTransitionEditor(live: Boolean, view: MixTransitionView?, modif
     // own style analyses the same songs)
     val mixingNow = live || PlayerSettings.smartMixInProgress.collectAsStateWithLifecycle().value
     Column(modifier.fillMaxWidth()) {
-    ForkProgressRow(hidden = mixingNow, modifier = Modifier.padding(bottom = 6.dp))
+    if (!card) ForkProgressRow(hidden = mixingNow, modifier = Modifier.padding(bottom = 6.dp))
     Column(Modifier.fillMaxWidth().alpha(if (m.styleOn) 1f else 0.4f)) {
         Column(
             Modifier
@@ -1126,7 +1338,7 @@ internal fun ForkTransitionEditor(live: Boolean, view: MixTransitionView?, modif
                     // Custom appears once lanes were edited
                     if (id == "custom" && m.preset != "custom") continue
                     val text = if (id == "auto" && m.preset == "auto") G.autoName(plan, m.playsLoop) else name
-                    EditorChip(text, lit = m.preset == id, enabled = on && !(id == "loop" && m.loopNone), color = PresetColors[id] ?: EditorBlue) {
+                    EditorChip(text, lit = m.preset == id, enabled = on && !(id == "loop" && m.loopNone)) {
                         if (id == "custom") return@EditorChip
                         replacing(m, null) { edit(m, presetPicked = true) { preset = id } }
                     }
@@ -1151,8 +1363,8 @@ internal fun ForkTransitionEditor(live: Boolean, view: MixTransitionView?, modif
                 for ((k, lane) in ForkV2MixOverride.LANES.withIndex()) {
                     val color = laneColor(lane)
                     val shapes = ForkV2MixOverride.options(lane) + if (lane == "looping") emptyList() else listOf(ForkV2MixOverride.DRAW)
-                    EditorRow(listOf("Volume", "EQ", "Filter", "Effects", "Looping")[k], dot = color) {
-                        LaneChip(lanes[k], shapes, lit = m.preset == "custom", enabled = laneOn, color = color) { v ->
+                    EditorRow(listOf("Volume", "EQ", "Filter", "Effects", "Looping")[k], bar = color) {
+                        LaneChip(lanes[k], shapes, lit = m.preset == "custom", enabled = laneOn) { v ->
                             if (v == ForkV2MixOverride.DRAW) {
                                 startDraw(m, lane) // editor.md §10: the lane's shape as points
                                 return@LaneChip
@@ -1180,8 +1392,7 @@ internal fun ForkTransitionEditor(live: Boolean, view: MixTransitionView?, modif
                 EditorRow("Draw") {
                     for ((k, c) in ForkV2Drawing.CURVES) {
                         if (c.lane !in drawn) continue
-                        val color = laneColor(c.lane)
-                        EditorChip(c.chip, lit = key == k, enabled = true, color = color) {
+                        EditorChip(c.chip, lit = key == k, enabled = true) {
                             ForkEditorUi.drawKey = k
                             ForkEditorUi.pointDrag = null
                         }
@@ -1221,9 +1432,11 @@ internal fun ForkTransitionEditor(live: Boolean, view: MixTransitionView?, modif
                 }
             }
             val bars = ov?.bars ?: 0
-            EditorRow("Length") {
-                for (b in listOf(0) + ForkV2MixOverride.BARS.toList()) {
-                    EditorChip(if (b == 0) "Auto" else "$b", lit = bars == b, enabled = on && !(m.isLoop && b != 0)) { edit(m, false) { this.bars = b } }
+            if (!card) {
+                EditorRow("Length") {
+                    for (b in listOf(0) + ForkV2MixOverride.BARS.toList()) {
+                        EditorChip(if (b == 0) "Auto" else "$b", lit = bars == b, enabled = on && !(m.isLoop && b != 0)) { edit(m, false) { this.bars = b } }
+                    }
                 }
             }
             EditorRow("Window") {
@@ -1249,8 +1462,8 @@ internal fun ForkTransitionEditor(live: Boolean, view: MixTransitionView?, modif
         }
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            EditorChip("▶ Preview", false, canPreview) {
-                previewAt?.let { at -> ForkMixPicks.seek?.invoke((at * 1000).roundToLong().coerceAtLeast(0L)) }
+            if (!card) {
+                EditorChip("▶ Preview", false, preview.can) { startPreview(m, preview, fromPlayButton = false) }
             }
             EditorChip(if (ov?.lock == true) "Locked" else "Lock", lit = ov?.lock == true, enabled = on && ov != null) {
                 val ff = m.feed ?: return@EditorChip
@@ -1362,12 +1575,13 @@ private fun ForkProgressRow(hidden: Boolean, modifier: Modifier = Modifier) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EditorRow(label: String, dot: Color? = null, chips: @Composable () -> Unit) {
+private fun EditorRow(label: String, bar: Color? = null, chips: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
         Row(Modifier.width(76.dp).padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (dot != null) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
-                Spacer(Modifier.width(5.dp))
+            if (bar != null) {
+                // editor.md §14 rule 10: each lane row in Customize leads with Spotify's vertical bar in its colour
+                LaneBar(bar)
+                Spacer(Modifier.width(6.dp))
             }
             Text(label, color = EditorNote, fontSize = 12.sp, maxLines = 1)
         }
@@ -1379,20 +1593,22 @@ private fun EditorRow(label: String, dot: Color? = null, chips: @Composable () -
     }
 }
 
+/**
+ * A chip as Spotify's (editor.md §14 rule 10, revised in spec c519759; extension plus.css `.vivi-amx-ov-chip`): a
+ * rounded rectangle (8 dp corners) on #2A2A2A with no border; the chosen one white with black text.
+ */
 @Composable
-private fun EditorChip(text: String, lit: Boolean, enabled: Boolean, color: Color = EditorBlue, onClick: () -> Unit) {
-    // a yellow chip (the Blend preset) reads in black
-    val dark = lit && color == EqColor
+private fun EditorChip(text: String, lit: Boolean, enabled: Boolean, onClick: () -> Unit) {
     Text(
         text = text,
-        color = if (dark) Color(0xFF151515) else if (lit) Color.White else Color.White.copy(alpha = 0.85f),
+        color = if (lit) Color.Black else Color.White,
         fontSize = 12.sp,
-        fontWeight = if (lit) FontWeight.SemiBold else FontWeight.Normal,
+        fontWeight = FontWeight.SemiBold,
         maxLines = 1,
         modifier = Modifier
             .alpha(if (enabled || lit) 1f else 0.35f)
-            .clip(RoundedCornerShape(50))
-            .background(if (lit) color else EditorChipOff)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (lit) EditorAccent else EditorChipOff)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 5.dp),
     )
@@ -1400,10 +1616,10 @@ private fun EditorChip(text: String, lit: Boolean, enabled: Boolean, color: Colo
 
 /** One lane's shape: a chip with the shape's name that opens the list of shapes (the extension's dropdown). */
 @Composable
-private fun LaneChip(value: String, options: List<String>, lit: Boolean, enabled: Boolean, color: Color, onPick: (String) -> Unit) {
+private fun LaneChip(value: String, options: List<String>, lit: Boolean, enabled: Boolean, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        EditorChip("${G.SHAPE_NAMES[value] ?: value} ▾", lit = lit, enabled = enabled, color = color) { open = true }
+        EditorChip("${G.SHAPE_NAMES[value] ?: value} ▾", lit = lit, enabled = enabled) { open = true }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             for (o in options) {
                 DropdownMenuItem(

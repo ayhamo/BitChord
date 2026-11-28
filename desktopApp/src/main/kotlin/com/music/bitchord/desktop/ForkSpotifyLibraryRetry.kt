@@ -3,8 +3,6 @@ package com.music.bitchord.desktop
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -16,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import com.music.bitchord.ui.components.PAGE_GUTTER
 
 /**
@@ -57,7 +56,7 @@ internal fun ForkSpotifyLibraryRetryRow(onRetry: () -> Unit, onReconnect: () -> 
             ForkSpotifyLibraryRetry.refresh()
             onRetry()
         }) {
-            Icon(Icons.Rounded.Refresh, null, Modifier.padding(end = 6.dp))
+            Icon(DesktopIcons.Actions.Refresh, null, Modifier.padding(end = 6.dp))
             Text(DesktopStrings["retry", "Retry"])
         }
         TextButton(onClick = onReconnect) {

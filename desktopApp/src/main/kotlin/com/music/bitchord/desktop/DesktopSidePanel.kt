@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,9 +32,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 
 /** What the column beside the page is showing. */
-internal enum class DesktopSidePanel { LYRICS, QUEUE }
+internal enum class DesktopSidePanel { LYRICS, QUEUE, DETAILS } // fork: + DETAILS, Revived's "Now playing" tab (ForkNowPlayingDetails)
 
 /**
  * Apple Music's right-hand sidebar: the lyrics or the queue in a column beside the page, while the
@@ -69,21 +68,19 @@ internal fun DesktopSidePanelColumn(
                 Box(Modifier.fillMaxSize()) {
                     // The lyrics stand on the window itself, as in Apple Music; the queue is a list
                     // and takes the sidebar's glass.
-                    if (which == DesktopSidePanel.QUEUE) {
-                        Box(Modifier.fillMaxSize().desktopChromeGlass())
-                    }
+                    Box(Modifier.fillMaxSize().forkSidePanelSurface()) // fork: Revived's one fill for lyrics and queue (ForkRevivedPages); was the chrome glass behind the queue only
                     Column(Modifier.fillMaxSize()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(if (which == DesktopSidePanel.LYRICS) HEADER_HEIGHT else QUEUE_HEADER_HEIGHT)
+                                .height(if (which != DesktopSidePanel.QUEUE) HEADER_HEIGHT else QUEUE_HEADER_HEIGHT) // fork: was which == LYRICS; Details has a title too
                                 .padding(start = 18.dp, end = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             // The queue heads itself ("Queue", then its sections); only the lyrics
                             // need a name over them.
                             Text(
-                                text = if (which == DesktopSidePanel.LYRICS) DesktopStrings["lyrics", "Lyrics"] else "",
+                                text = if (which == DesktopSidePanel.LYRICS) DesktopStrings["lyrics", "Lyrics"] else if (which == DesktopSidePanel.DETAILS) ForkNowPlayingDetails.TITLE else "", // fork: + Details' title
                                 color = Color.White,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -91,7 +88,7 @@ internal fun DesktopSidePanelColumn(
                             )
                             DesktopToolbarButton(onClick = onClose, size = 28.dp) {
                                 Icon(
-                                    Icons.Rounded.Close,
+                                    DesktopIcons.Actions.Close,
                                     DesktopStrings["close", "Close"],
                                     tint = DesktopSecondary,
                                     modifier = Modifier.size(16.dp),

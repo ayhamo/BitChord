@@ -36,7 +36,7 @@ internal fun outputLabel(device: AudioOutputDevice, accountName: String?): Strin
 internal fun rememberAudioOutputName(accountName: String?): String {
     val outputs = rememberAudioOutputs()
     val active = outputs.firstOrNull { it.isActive }
-        ?: return if (accountName.isNullOrBlank()) {
+        ?: return forkDesktopOutputLabel(null, accountName) ?: if (accountName.isNullOrBlank()) { // fork: was return if; the PC's own output reads "This Desktop" (ForkAudioOutputLabels)
             stringResource(Res.string.this_phone)
         } else {
             stringResource(
@@ -44,5 +44,6 @@ internal fun rememberAudioOutputName(accountName: String?): String {
                 accountName.trim().split(Regex("\\s+")).first(),
             )
         }
+    forkDesktopOutputLabel(active, accountName)?.let { return it } // fork: the PC's default output as "Alex’s Desktop" (ForkAudioOutputLabels, Desktop Revived)
     return outputLabel(active, accountName)
 }

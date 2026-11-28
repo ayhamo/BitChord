@@ -21,12 +21,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.ManageAccounts
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,6 +42,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import com.music.bitchord.ui.icons.BitChordIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -88,7 +83,7 @@ internal fun DesktopAccountButton(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    Icons.Rounded.Person,
+                    DesktopIcons.Settings.Account,
                     DesktopStrings["accounts", "Accounts"],
                     tint = Color.White.copy(alpha = 0.85f),
                     modifier = Modifier.size(16.dp),
@@ -191,12 +186,12 @@ internal fun DesktopAccountSelector(
                 item { DesktopSelectorAction(BitChordIcons.Plus, "Add account", onAddAccount) }
                 if (accounts.isNotEmpty()) {
                     item {
-                        DesktopSelectorAction(Icons.Rounded.ManageAccounts, "Manage accounts") {
+                        DesktopSelectorAction(DesktopIcons.Settings.ManageAccounts, "Manage accounts") {
                             managing = !managing
                         }
                     }
                 }
-                item { DesktopSelectorAction(Icons.Rounded.Settings, "Settings", onOpenSettings) }
+                item { DesktopSelectorAction(DesktopIcons.Settings.General, "Settings", onOpenSettings) }
                 item { Spacer(Modifier.height(10.dp)) }
             }
         }
@@ -228,7 +223,7 @@ private fun DesktopProfileRow(
             )
         } else {
             Icon(
-                Icons.Rounded.Person,
+                DesktopIcons.Settings.Account,
                 null,
                 tint = DesktopSecondary,
                 modifier = Modifier.size(38.dp),
@@ -332,7 +327,7 @@ internal fun DesktopSignInDialog(
                     modifier = Modifier.weight(1f).padding(top = 10.dp),
                 )
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, DesktopStrings["close", "Close"], tint = DesktopSecondary)
+                    Icon(DesktopIcons.Actions.Close, DesktopStrings["close", "Close"], tint = DesktopSecondary)
                 }
             }
             Text(
@@ -466,7 +461,7 @@ internal fun DesktopSignInDialog(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
-                                Icons.Rounded.ContentPaste,
+                                DesktopIcons.Actions.Paste,
                                 null,
                                 tint = Color.White.copy(alpha = 0.85f),
                                 modifier = Modifier.size(18.dp),

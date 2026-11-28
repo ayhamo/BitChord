@@ -45,6 +45,9 @@ enum class ForkWideLayout {
      * applies on top of that.
      */
     HalvesSmallCover,
+
+    /** Revived 1.10.1's: cover and controls stacked in the middle, split when lyrics or queue open ([ForkCenteredPlayerColumns]). */
+    Centered,
 }
 
 /** Fork: the PC's chosen [ForkWideLayout], set from its saved setting at start. */
@@ -102,8 +105,12 @@ internal fun ForkWidePlayerColumns(
     lyricsPane: @Composable () -> Unit,
     queuePane: @Composable () -> Unit,
 ) {
-    val belowArt = if (compact) 12.dp else 24.dp
     val layoutMode by ForkWidePlayer.layout.collectAsState()
+    if (layoutMode == ForkWideLayout.Centered) {
+        ForkCenteredPlayerColumns(pane, compact, gutter, artwork, actions, mainPane, lyricsPane, queuePane)
+        return
+    }
+    val belowArt = if (compact) 12.dp else 24.dp
     SubcomposeLayout(
         Modifier
             .fillMaxSize()
@@ -141,6 +148,11 @@ internal fun ForkWidePlayerColumns(
                 actions()
             }
         }.first().measure(Constraints(minWidth = block, maxWidth = block, maxHeight = height))
+        val leftTop = ((height - left.height) / 2).coerceAtLeast(0)
+        // Revived 1.10.1 (83eb2eaa): the lyrics keep to the sleeve's own top and bottom, so they,
+        // their hover footer and the header over them line up with the cover across the seam.
+        val lyricsTop = leftTop.toDp()
+        val lyricsBottom = (height - leftTop - block).coerceAtLeast(0).toDp()
 
         val right = subcompose("right") {
             AnimatedContent(
@@ -159,8 +171,12 @@ internal fun ForkWidePlayerColumns(
                         mainPane(compact)
                     }
                     // As upstream: these reach back across PLAYER_GUTTER themselves.
-                    PlayerPane.Lyrics -> Box(Modifier.fillMaxSize().padding(horizontal = PLAYER_GUTTER)) {
-                        lyricsPane()
+                    // Bounded to the sleeve, with the auto-hiding title header (ForkWideLyrics.kt).
+                    PlayerPane.Lyrics -> Box(
+                        Modifier.fillMaxSize().padding(horizontal = PLAYER_GUTTER)
+                            .padding(top = lyricsTop, bottom = lyricsBottom),
+                    ) {
+                        ForkWideLyricsBody(withHeader = true) { lyricsPane() }
                     }
                     PlayerPane.Queue -> Box(Modifier.fillMaxSize().padding(horizontal = PLAYER_GUTTER)) {
                         queuePane()
@@ -170,7 +186,7 @@ internal fun ForkWidePlayerColumns(
         }.first().measure(Constraints.fixed(info, height))
 
         layout(width, height) {
-            left.place((leftHalf - block) / 2, ((height - left.height) / 2).coerceAtLeast(0))
+            left.place((leftHalf - block) / 2, leftTop)
             right.place(leftHalf + (rightHalf - info) / 2, 0)
         }
     }

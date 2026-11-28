@@ -15,7 +15,7 @@ object ForkV2MixFile {
     const val VERSION = 1
 
     /** The most mixes in one file (rule 1). */
-    const val MAX = 300
+    const val MAX = 500
 
     /** The largest file read, in characters (rule 1: 2 MB). */
     const val MAX_BYTES = 2 * 1024 * 1024

@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.player
 
+import androidx.compose.ui.graphics.toArgb
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -77,5 +78,95 @@ class ForkTransitionEditorTest {
         assertNull(lateToSet("0", 0.0))
         assertEquals(2.5, lateToSet("2,5", 0.0)!!, 0.0)
         assertEquals(0.0, lateToSet("0", 3.0)!!, 0.0)
+    }
+
+    /** editor.md §14 rule 7: the length pill's words (its chevron is drawn beside them, not typed in). */
+    @Test
+    fun theLengthPillSaysTheLength() {
+        assertEquals("Auto · 8 bars", lengthPillText("blend", 8, 15.5, picked = false))
+        assertEquals("16 bars", lengthPillText("blend", 16, 31.0, picked = true))
+        assertEquals("1 bar", lengthPillText("blend", 1, 2.0, picked = true))
+        assertEquals("12 bars", lengthPillText("loop", 12, 24.0, picked = false)) // the loop's total bars
+        assertEquals("1.5 s", lengthPillText("crossfade", 0, 1.5, picked = false))
+        assertEquals("6.0 s", lengthPillText("blend", 0, 6.0, picked = false))
+        // audit 2026-11-28 #18: a Loop pick shows its bars with no "Auto"; a plan with no bars its seconds, picked or not
+        assertEquals("8 bars", lengthPillText("blend", 8, 15.5, picked = false, loopPick = true))
+        assertEquals("2.0 s", lengthPillText("crossfade", 8, 2.0, picked = true))
+        assertEquals("3.5 s", lengthPillText("blend", 0, 3.5, picked = true, loopPick = true))
+    }
+
+    /** audit 2026-11-28 #15: an unheard band is its colour at 25% worked out onto #121212, opaque (no show-through). */
+    @Test
+    fun dimmedBandsAreBlendedOntoTheCard() {
+        fun rgb(c: androidx.compose.ui.graphics.Color): IntArray {
+            val v = c.toArgb()
+            return intArrayOf((v shr 16) and 0xFF, (v shr 8) and 0xFF, v and 0xFF, (v ushr 24) and 0xFF)
+        }
+        fun near(want: IntArray, got: IntArray) {
+            for (k in 0..2) assertTrue("channel $k: ${got[k]} vs ${want[k]}", kotlin.math.abs(got[k] - want[k]) <= 1)
+            assertEquals(0xFF, got[3])
+        }
+        near(intArrayOf(19, 26, 59), rgb(dimOnCard(WaveLow)))
+        near(intArrayOf(64, 62, 58), rgb(dimOnCard(WaveHigh)))
+        near(intArrayOf(0x12, 0x12, 0x12), rgb(dimOnCard(EditorCardColor)))
+    }
+
+    /** editor.md §14 rule 11: a column is the loudest bin it covers, widened by the hold each side, inside the array. */
+    @Test
+    fun aColumnIsTheLoudestMomentAroundIt() {
+        val bins = floatArrayOf(0.1f, 0.9f, 0.2f, 0.3f, 0.0f, 0.5f, 0.4f)
+        assertEquals(0.3f, wavePeak(bins, 3, 3, 0), 0f)
+        assertEquals(0.5f, wavePeak(bins, 3, 4, 1), 0f) // 2..5
+        assertEquals(0.9f, wavePeak(bins, 3, 3, 2), 0f) // 1..5
+        assertEquals(0.9f, wavePeak(bins, 0, 0, 5), 0f) // clamped at both ends
+        assertEquals(0.5f, wavePeak(bins, 6, 6, 1), 0f)
+        assertEquals(0.5f, wavePeak(bins, 6, 4, 0), 0f) // a backwards span still reads its bins
+        assertEquals(0f, wavePeak(FloatArray(0), 0, 3, 2), 0f)
+    }
+
+    /** editor.md §14 rule 3: only the unheard parts are dimmed: the playing song after the window, the next before it. */
+    @Test
+    fun onlyTheUnheardPartsAreDimmed() {
+        assertTrue(waveHeard(out = true, t = -5.0, D = 16.0))
+        assertTrue(waveHeard(out = true, t = 8.0, D = 16.0))
+        assertTrue(waveHeard(out = true, t = 16.0, D = 16.0))
+        assertFalse(waveHeard(out = true, t = 16.5, D = 16.0))
+        assertFalse(waveHeard(out = false, t = -0.5, D = 16.0))
+        assertTrue(waveHeard(out = false, t = 0.0, D = 16.0))
+        assertTrue(waveHeard(out = false, t = 30.0, D = 16.0))
+    }
+
+    /** editor.md §14 rules 1, 3, 5 (revised in spec c519759): Spotify's sampled colours, EQ yellow and the filter pink. */
+    @Test
+    fun theColoursAreSpotifys() {
+        assertEquals(0xFF41ADDF.toInt(), VolumeColor.toArgb())
+        assertEquals(0xFFFFD035.toInt(), EqColor.toArgb())
+        assertEquals(0xFFEF97FF.toInt(), EffectColor.toArgb())
+        assertEquals(0xFFDADADA.toInt(), FxColor.toArgb())
+        assertEquals(0xFFFFA500.toInt(), LoopingColor.toArgb())
+        assertEquals(0xFF1432B4.toInt(), WaveLow.toArgb())
+        assertEquals(0xFF844C1A.toInt(), WaveMid.toArgb())
+        assertEquals(0xFFC68434.toInt(), WaveMidEdge.toArgb())
+        assertEquals(0xFFCBC3B3.toInt(), WaveHigh.toArgb())
+        assertEquals(0xFF121212.toInt(), EditorCardColor.toArgb())
+    }
+
+    /** editor.md §14 rule 2: the song rows' m:ss; rule 6: ■ is dropped once the popup shows another pair. */
+    @Test
+    fun rowsSayMinutesAndAPreviewEndsWithItsPair() {
+        assertEquals("3:07", songDuration(187_400L))
+        assertEquals("0:05", songDuration(5_000L))
+        assertEquals("12:00", songDuration(720_000L))
+        assertEquals("", songDuration(0L))
+
+        ForkEditorUi.closeDrawing()
+        ForkEditorUi.showing("a>b")
+        ForkEditorUi.previewing = "a>b"
+        ForkEditorUi.showing(null)
+        ForkEditorUi.showing("a>b")
+        assertEquals("a>b", ForkEditorUi.previewing)
+        ForkEditorUi.showing("b>c")
+        assertNull(ForkEditorUi.previewing)
+        ForkEditorUi.closeDrawing()
     }
 }

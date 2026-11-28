@@ -7,9 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.music.bitchord.data.canvas.ForkBestParts
 import com.music.bitchord.data.canvas.ForkCanvasRules
 import com.music.bitchord.data.canvas.ForkCanvasSettings
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import com.music.bitchord.ui.player.ForkCanvasSwitch
 
 /**
@@ -91,10 +89,10 @@ private fun SourceRow(source: ForkCanvasRules.Source, index: Int, count: Int, on
             if (!masterOn) Text(ForkCanvasSettings.needs(source), color = DesktopSecondary, style = MaterialTheme.typography.bodySmall)
         }
         IconButton(onClick = { ForkCanvasSettings.move(source, up = true) }, enabled = index > 0) {
-            Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Move up", modifier = Modifier.size(20.dp))
+            Icon(DesktopIcons.Window.ExpandLess, contentDescription = "Move up", modifier = Modifier.size(20.dp))
         }
         IconButton(onClick = { ForkCanvasSettings.move(source, up = false) }, enabled = index < count - 1) {
-            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Move down", modifier = Modifier.size(20.dp))
+            Icon(DesktopIcons.Window.ExpandMore, contentDescription = "Move down", modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(6.dp))
         Switch(checked = on, onCheckedChange = { setSourceOn(source, it) }, colors = desktopSwitchColors())

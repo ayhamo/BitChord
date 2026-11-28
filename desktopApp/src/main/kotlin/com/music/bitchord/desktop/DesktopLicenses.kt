@@ -101,5 +101,29 @@ internal object DesktopLicenses {
                 ),
             ),
         ),
+        // Fork: the Revived icon set (desktop/forkicons/).
+        DesktopLicenseGroup(
+            "Icons",
+            listOf(
+                DesktopLicense(
+                    "Lucide icons",
+                    "ISC",
+                    "https://lucide.dev",
+                    "Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as " +
+                        "part of Feather (MIT). All other copyright (c) for Lucide are held by " +
+                        "Lucide Contributors 2022. Permission to use, copy, modify, and/or " +
+                        "distribute this software for any purpose with or without fee is hereby " +
+                        "granted, provided that the above copyright notice and this permission " +
+                        "notice appear in all copies.",
+                ),
+                DesktopLicense(
+                    "BitChord Desktop Revived",
+                    "GPL-3.0-or-later",
+                    "https://www.gnu.org/licenses/gpl-3.0.html",
+                    "The desktop icon set (SF-style and Lucide-derived vectors) comes from " +
+                        "BitChord Desktop Revived v1.10.0.",
+                ),
+            ),
+        ),
     )
 }

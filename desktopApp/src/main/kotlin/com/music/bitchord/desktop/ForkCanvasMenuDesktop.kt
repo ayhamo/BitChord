@@ -2,16 +2,9 @@ package com.music.bitchord.desktop
 
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.ContentCut
-import androidx.compose.material.icons.rounded.PlayCircle
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material.icons.rounded.Wallpaper
-import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -30,6 +23,7 @@ import com.music.bitchord.data.canvas.ForkClipGate
 import com.music.bitchord.data.canvas.ForkMusicVideoMatch
 import com.music.bitchord.data.canvas.ForkVideoCanvas
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import com.music.bitchord.ui.player.ForkCanvasSwitch
 import com.music.bitchord.ui.player.ForkVideoChoiceRow
 import kotlinx.coroutines.CoroutineScope
@@ -72,7 +66,7 @@ internal fun ForkCanvasMenuRowsDesktop(song: Song, onDismiss: () -> Unit) {
     fun switchRow(source: ForkCanvasRules.Source, shown: Boolean, checked: Boolean) {
         if (!shown) return
         DesktopMenuRow(
-            if (source == ForkCanvasRules.Source.APPLE_MUSIC) Icons.Rounded.Animation else Icons.Rounded.Wallpaper,
+            if (source == ForkCanvasRules.Source.APPLE_MUSIC) DesktopIcons.Settings.Animation else DesktopIcons.Settings.Appearance,
             ForkCanvasChoices.switchTitle(source),
             value = if (checked) "On" else "Off",
         ) { ForkCanvasChoices.toggle(song.videoId, source, rows) }
@@ -94,7 +88,7 @@ internal fun ForkCanvasMenuRowsDesktop(song: Song, onDismiss: () -> Unit) {
         if (open == "part" && start != null) {
             (listOf(start) + note.others.take(ForkCanvasChoices.MAX_OTHER_PARTS)).forEach { ms ->
                 DesktopMenuRow(
-                    Icons.Rounded.PlayCircle,
+                    DesktopIcons.Player.PlayCircle,
                     ForkBestParts.clock(ms),
                     value = if (ms == start) ForkCanvasChoices.PART_PLAYING else "",
                     selected = ms == start,
@@ -106,7 +100,7 @@ internal fun ForkCanvasMenuRowsDesktop(song: Song, onDismiss: () -> Unit) {
         }
     }
     if (rows.pickVideo) {
-        DesktopMenuRow(Icons.Rounded.VideoLibrary, ForkCanvasChoices.VIDEO_TITLE, selected = open == "video") { flip("video") }
+        DesktopMenuRow(DesktopIcons.Player.MusicVideo, ForkCanvasChoices.VIDEO_TITLE, selected = open == "video") { flip("video") }
         if (open == "video") {
             val found by produceState<List<ForkMusicVideoMatch.Video>?>(null, song.videoId) {
                 value = withContext(Dispatchers.IO) {
@@ -115,8 +109,8 @@ internal fun ForkCanvasMenuRowsDesktop(song: Song, onDismiss: () -> Unit) {
             }
             val list = found
             when {
-                list == null -> DesktopMenuRow(Icons.Rounded.VideoLibrary, "Looking for videos", busy = true, enabled = false) {}
-                list.isEmpty() -> DesktopMenuRow(Icons.Rounded.VideoLibrary, ForkCanvasChoices.NO_VIDEOS, enabled = false) {}
+                list == null -> DesktopMenuRow(DesktopIcons.Player.MusicVideo, "Looking for videos", busy = true, enabled = false) {}
+                list.isEmpty() -> DesktopMenuRow(DesktopIcons.Player.MusicVideo, ForkCanvasChoices.NO_VIDEOS, enabled = false) {}
                 else -> list.forEach { v ->
                     androidx.compose.foundation.layout.Box(Modifier.padding(horizontal = 8.dp)) {
                         ForkVideoChoiceRow(v, inUse = v.id == note.video, accent = MaterialTheme.colorScheme.primary) {
@@ -136,7 +130,7 @@ internal fun ForkCanvasMenuRowsDesktop(song: Song, onDismiss: () -> Unit) {
         DesktopMenuRow(Icons.Rounded.SwapHoriz, ForkCanvasChoices.USE_TITLE, value = ForkCanvasChoices.useName(rows.showing), selected = open == "use") { flip("use") }
         if (open == "use") {
             (rows.useOptions + listOf<ForkCanvasRules.Source?>(null)).forEach { source ->
-                DesktopMenuRow(Icons.Rounded.PlayCircle, ForkCanvasChoices.useName(source), selected = source != null && source == rows.showing) {
+                DesktopMenuRow(DesktopIcons.Player.PlayCircle, ForkCanvasChoices.useName(source), selected = source != null && source == rows.showing) {
                     ForkCanvasChoices.setUse(song.videoId, source)
                     open = null
                 }
@@ -150,7 +144,7 @@ internal fun ForkCanvasMenuRowsDesktop(song: Song, onDismiss: () -> Unit) {
         }
     }
     if (ForkCanvasChoices.hasChoice(choice)) {
-        DesktopMenuRow(Icons.Rounded.RestartAlt, ForkCanvasChoices.RESET_TITLE) {
+        DesktopMenuRow(DesktopIcons.Actions.Undo, ForkCanvasChoices.RESET_TITLE) {
             ForkCanvasChoices.reset(song.videoId)
             onDismiss()
         }
@@ -158,7 +152,7 @@ internal fun ForkCanvasMenuRowsDesktop(song: Song, onDismiss: () -> Unit) {
 
     // Your best part (§14 rule 5): the editor, drawn by the player.
     val mine = remember(song.videoId, generation) { ForkBestParts.mine(song.videoId) }
-    DesktopMenuRow(Icons.Rounded.Whatshot, ForkBestParts.EDITOR_TITLE, value = mine?.let(ForkBestParts::clock).orEmpty()) {
+    DesktopMenuRow(DesktopIcons.Status.Sparkles, ForkBestParts.EDITOR_TITLE, value = mine?.let(ForkBestParts::clock).orEmpty()) {
         ForkBestParts.openEditor(song.videoId)
         onDismiss()
     }
@@ -171,7 +165,7 @@ private val pickScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 @Composable
 internal fun ForkPlayFromBestPartRowDesktop(song: Song, onDismiss: () -> Unit) {
     if (!ForkClipGate.isSong(song) || com.music.bitchord.data.navidrome.NavidromeRadio.isRadio(song.videoId)) return
-    DesktopMenuRow(Icons.Rounded.Star, ForkBestParts.PLAY_FROM) {
+    DesktopMenuRow(DesktopIcons.Player.Like, ForkBestParts.PLAY_FROM) {
         onDismiss()
         ForkMostReplayedDesktop.playFromBestPart(song)
     }

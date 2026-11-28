@@ -16,12 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.PhoneIphone
-import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import bitchord.desktopapp.generated.resources.Res
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.desktop.forkicons.DesktopIcons
 import com.music.bitchord.ui.graphics.paletteSwatches
 import com.music.bitchord.ui.player.LyricsShareLine
 import com.music.bitchord.ui.player.LyricsShareRequest
@@ -568,7 +563,7 @@ internal fun ForkLyricsShareSheet(hazeState: HazeState, request: LyricsShareRequ
                 } else {
                     DesktopStrings["lyrics_share_story", "Make it a story"]
                 },
-                icon = if (story) Icons.Rounded.Undo else Icons.Rounded.PhoneIphone,
+                icon = if (story) DesktopIcons.Actions.Undo else DesktopIcons.Audio.Phone,
                 accent = false,
                 enabled = drawn != null,
                 modifier = Modifier.fillMaxWidth(),
@@ -586,7 +581,7 @@ internal fun ForkLyricsShareSheet(hazeState: HazeState, request: LyricsShareRequ
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ForkShareAction(
                     label = DesktopStrings["save", "Save"],
-                    icon = Icons.Rounded.Download,
+                    icon = DesktopIcons.Actions.Download,
                     accent = false,
                     enabled = drawn != null,
                     done = saved,
@@ -600,7 +595,7 @@ internal fun ForkLyricsShareSheet(hazeState: HazeState, request: LyricsShareRequ
                 )
                 ForkShareAction(
                     label = "Copy image",
-                    icon = Icons.Rounded.ContentCopy,
+                    icon = DesktopIcons.Actions.Copy,
                     accent = true,
                     enabled = drawn != null,
                     done = copied,
@@ -654,7 +649,7 @@ private fun ForkShareAction(
     ) {
         Crossfade(targetState = done, label = "forkShareAction") { isDone ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (isDone) Icons.Rounded.Check else icon, null, tint = foreground, modifier = Modifier.size(19.dp))
+                Icon(if (isDone) DesktopIcons.Actions.Check else icon, null, tint = foreground, modifier = Modifier.size(19.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(
                     if (isDone) doneLabel ?: label else label,

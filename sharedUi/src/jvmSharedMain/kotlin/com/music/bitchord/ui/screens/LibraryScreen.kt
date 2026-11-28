@@ -57,6 +57,7 @@ import com.music.bitchord.ui.AppUi
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.components.LIBRARY_GRID_SPACING
 import com.music.bitchord.ui.components.forkRowMax
+import com.music.bitchord.ui.components.forkPcLinkClick // fork: ForkPcLook.kt
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.PullToRefresh
@@ -138,7 +139,7 @@ fun LibraryScreen(
                 item {
                     Text(
                         text = stringResource(Res.string.library),
-                        style = MaterialTheme.typography.displayLarge,
+                        style = com.music.bitchord.ui.components.forkPcPageTitle(MaterialTheme.typography.displayLarge), // fork: Revived's heading size on the PC (ForkPcLook.kt)
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
                     )
@@ -252,7 +253,7 @@ private fun LibraryLinkList(links: List<LibraryLink>, onClick: (ShelfItem) -> Un
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 54.dp)
-                    .clickable { onClick(link.item) }
+                    .forkPcLinkClick { onClick(link.item) } // fork: was .clickable; Revived's hover fill, no ripple, on the PC (ForkPcLook.kt)
                     .padding(horizontal = PAGE_GUTTER),
             ) {
                 if (link.logo != null) {
@@ -317,6 +318,7 @@ private fun PlaylistShelf(
     onShowAll: () -> Unit,
     pinnedPlaylists: List<String> = emptyList(),
 ) {
+    if (com.music.bitchord.ui.components.LocalForkPcLook.current) return ForkPcPlaylistShelf(shelf, onItemClick, onItemLongPress, onNewPlaylist, onImportSpotifyPlaylist, onShowAll, pinnedPlaylists) // fork: Revived's 112 dp scrolling row on the PC (ForkLibraryPlaylistRow.kt)
     val creationCards: @Composable () -> Unit = {
         Row(horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING)) {
             NewShelfCard(

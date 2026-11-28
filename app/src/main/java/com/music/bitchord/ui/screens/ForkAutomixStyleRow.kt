@@ -32,6 +32,8 @@ internal fun SettingsGroupScope.forkAutomixStyleRow(enabled: Boolean) = forkDisa
     val title = stringResource(R.string.fork_automix_style)
     row(title, "fork", "automix", "autodj", "dj", "mix", "style", "extension", "v2") { ForkAutomixStyleRow() }
     row("Mix files", "fork", "automix", "mix", "file", "import", "export", "json", "ready-made") { ForkMixFilesRow() }
+    row(com.music.bitchord.playback.smart.automixv2.ForkAppleAnalysisStore.SETTING_TITLE, "fork", "automix", "apple", "analysis", "beats", "key") { ForkAppleAnalysisRow() } // fork: apple-analysis.md rule 1
+    row("Best Mix order", "fork", "automix", "best mix", "order", "sort", "queue", "restore") { ForkBestMixRow() } // fork: best-mix.md rule 1
 }
 
 /**

@@ -7,7 +7,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,6 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import java.nio.file.Path
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -218,12 +221,13 @@ internal fun ForkUpdaterHost() {
     val info = current.info
     val label = ForkUpdater.label(info.version, info.build)
     val phase = current.phase
-    AlertDialog(
+    // Revived's glass card (ForkFlyoutCard) in place of Material's light AlertDialog; same body and buttons.
+    ForkUpdateDialog(
         // Not while a download or the hand-over runs: Cancel stops a download.
         onDismissRequest = {
             if (phase == ForkUpdateFlow.Phase.Offered || phase is ForkUpdateFlow.Phase.Failed || phase == ForkUpdateFlow.Phase.QuitStalled) ForkUpdateFlow.later()
         },
-        title = { Text(DesktopStrings["d_update_available", "Update available"]) },
+        title = DesktopStrings["d_update_available", "Update available"],
         text = {
             Column {
                 when (phase) {
@@ -308,11 +312,45 @@ internal fun ForkUpdaterHost() {
     )
 }
 
+/** The update prompt's frame: Revived's glass card with a heading, a body and a right-aligned button row. */
+@Composable
+private fun ForkUpdateDialog(
+    onDismissRequest: () -> Unit,
+    title: String,
+    text: @Composable () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: @Composable () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        ForkFlyoutCard(Modifier.padding(16.dp).widthIn(max = 520.dp).fillMaxWidth()) {
+            Column(Modifier.padding(bottom = 8.dp)) {
+                ForkDialogHeading(title)
+                Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 12.dp)) {
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        androidx.compose.material3.LocalContentColor provides DesktopForeground,
+                    ) { text() }
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    dismissButton()
+                    confirmButton()
+                }
+            }
+        }
+    }
+}
+
 /** Settings > About: the version with its build, and "Check for updates". */
 @Composable
 internal fun ForkAboutSettingsGroup() {
     val scope = rememberCoroutineScope()
     val state by ForkUpdateFlow.checkState.collectAsState()
+    // In one Column: a lazy item's two roots would otherwise be drawn over each other.
+    Column(Modifier.fillMaxWidth()) {
+    ForkAboutHeaderCard() // Revived v1.10.1's header card with the version title (ForkAboutHeader)
     SettingsGroup(DesktopStrings["about", "About"]) {
         val version = DesktopUpdateChecker.currentVersion
         ForkAboutRow(
@@ -334,6 +372,7 @@ internal fun ForkAboutSettingsGroup() {
             },
             fork = true, // the fork's updater; the version row above is upstream's footer line, unmarked
         )
+    }
     }
 }
 

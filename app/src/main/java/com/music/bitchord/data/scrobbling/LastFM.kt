@@ -283,7 +283,10 @@ object LastFM {
 
         val responseText = response.bodyAsText()
         if (!response.status.isSuccess()) {
-            throw LastFmException(response.status.value, response.status.description)
+            // fork: Last.fm's own error from the body ("Authentication Failed", "Invalid API key"); the status text is empty over HTTP/2, so the login alert showed a blank line
+            val forkError = runCatching { json.decodeFromString<LastFmError>(responseText) }.getOrNull()
+            android.util.Log.w("ForkLastfm", "$method: HTTP ${response.status.value}, Last.fm error ${forkError?.error}: ${forkError?.message}")
+            throw LastFmException(forkError?.error ?: response.status.value, forkError?.message?.takeIf { it.isNotBlank() } ?: "HTTP ${response.status.value}")
         }
         if (responseText.contains("\"error\"")) {
             val error = json.decodeFromString<LastFmError>(responseText)

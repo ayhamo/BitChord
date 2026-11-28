@@ -78,6 +78,7 @@ internal object ForkDesktopAutomixStyle {
         }
         ForkMixPicks.style = _style.value
         runCatching { ForkV2EvidenceStore.install(DesktopAnalysisRuntime.analysisHome()) }
+        ForkDesktopAppleAnalysis.install() // Apple Music's analysis and Best Mix (apple-analysis.md, best-mix.md)
         ForkDesktopKickLock.install()
         ForkDesktopMixFiles.install() // the transition editor's mix import and export
     }
