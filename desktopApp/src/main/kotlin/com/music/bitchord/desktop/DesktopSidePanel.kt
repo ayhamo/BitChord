@@ -32,7 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.music.bitchord.desktop.forkicons.DesktopIcons
+import com.music.bitchord.desktop.forkicons.DesktopIcons // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
 
 /** What the column beside the page is showing. */
 internal enum class DesktopSidePanel { LYRICS, QUEUE, DETAILS } // fork: + DETAILS, Revived's "Now playing" tab (ForkNowPlayingDetails)
@@ -88,7 +88,7 @@ internal fun DesktopSidePanelColumn(
                             )
                             DesktopToolbarButton(onClick = onClose, size = 28.dp) {
                                 Icon(
-                                    DesktopIcons.Actions.Close,
+                                    DesktopIcons.Actions.Close, // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
                                     DesktopStrings["close", "Close"],
                                     tint = DesktopSecondary,
                                     modifier = Modifier.size(16.dp),

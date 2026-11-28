@@ -150,14 +150,13 @@ object ForkMixFiles {
         val list = plan.add + (if (replace) plan.replace.map { it.mix } else emptyList())
         val saved = ArrayList<String>()
         val refused = ArrayList<String>()
-        val now = System.currentTimeMillis()
-        for (m in list) {
-            val ov = m.override.copy()
-            // saved as the editor saves: this app's engine, savedAt now, the caps (the file's own would put an
-            // import first in line for the unlocked cap)
-            ov.engine = ForkV2OverrideStore.ENGINE
-            ov.savedAt = now
-            val why = ForkV2OverrideStore.put(m.from.videoId, m.to.videoId, ov)
+        // saved as the editor saves: the store stamps this app's engine and savedAt now and applies the caps (the
+        // file's own savedAt would put an import first in line for the unlocked cap). All in one write: a put per mix
+        // saved the whole map and rebuilt ForkMixPicks each time, quadratic on the UI thread for a 388-mix file
+        // (audit 2026-11-28 area 3 #3).
+        val whys = ForkV2OverrideStore.putAll(list.map { ForkV2OverrideStore.Put(it.from.videoId, it.to.videoId, it.override.copy()) })
+        list.forEachIndexed { i, m ->
+            val why = whys[i]
             if (why == null) saved += m.key else refused += "${m.key}: $why"
         }
         val parts = ArrayList<String>()

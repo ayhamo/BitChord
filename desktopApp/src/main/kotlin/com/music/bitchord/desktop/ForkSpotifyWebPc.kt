@@ -207,11 +207,15 @@ internal object ForkSpotifyWebPc {
 
     // ---- Switches and runs
 
-    /** [forgetData] also drops what the features kept (match cache, mirror records, the Replay import's seen list). */
-    fun disconnect(forgetData: Boolean = true) {
+    /**
+     * Forgets the tokens; what the features kept stays for the same account (the core forgets it when another account
+     * connects), and the Replay import's seen list always stays, as on the phone. Both used to go on every disconnect, so
+     * reconnecting made every mirrored playlist again and counted the last 50 plays (and a re-imported download) twice
+     * in Replay (audit 2026-11-28 #4).
+     */
+    fun disconnect() {
         cancelConnect()
-        sync.disconnect(forgetData)
-        if (forgetData) ForkSpotifyWebFold.forgetSeen()
+        sync.disconnect()
         _message.value = null
         refresh()
     }

@@ -18,6 +18,11 @@ import kotlin.math.pow
  * - [optimize]: rule 5, nearest neighbour then Or-opt moves of 1-3 songs.
  * - [sortQueue]: rules 2, 5 and 6, the runs split by songs without a summary, each run checked by the
  *   planner at 3 plans per song; [planned] turns a [ForkV2Planner.Plan] into rule 6's cost.
+ *
+ * Audit of 2026-11-28 (best-mix.md blob e5329c0f, cases 82cda328; the extension's b2c2cca): a song never
+ * follows another copy of itself (the same video twice in the queue, or the playing song again): such a
+ * pair costs [SAME_SONG] and is never planned (rule 4); [Result.sorted] counts only the songs with a
+ * summary (rule 8).
  */
 object ForkBestMix {
 
@@ -29,6 +34,9 @@ object ForkBestMix {
     const val BEAT_MATCH = 9.0
     const val PLANS_PER_SONG = 3
     const val MAX_MOVE = 3
+
+    /** Rule 4: a song after another copy of itself. */
+    const val SAME_SONG = 1000.0
 
     // rule 6's table
     const val PLANNED_CLEAN = 0.0
@@ -59,7 +67,12 @@ object ForkBestMix {
         val vocal: Double? = null,
     )
 
-    class Summary(val head: Edge, val tail: Edge, val source: String = "ours")
+    class Summary(val head: Edge, val tail: Edge, val source: String = "ours") {
+        /** Whether any field is known; one with none is no summary (rule 4 can't tell its pairs apart). */
+        val hasData: Boolean get() = head.known || tail.known
+    }
+
+    private val Edge.known: Boolean get() = bpm != null || key != null || subBass != null || loudness != null || energy != null || vocal != null
 
     private fun num(x: Double?): Double? = x?.takeIf { it.isFinite() }
 
@@ -304,7 +317,11 @@ object ForkBestMix {
      * songs; a throw or a non-finite answer counts as the planner failing. Null: prediction only.
      */
     fun sortQueue(songs: List<Song>, before: Song?, planPair: ((String, String) -> Double)? = null): Result {
-        val list = songs.take(MAX_SONGS)
+        // a summary with no field known is no summary: the song stays where it is (rules 2 and 3; 2026-11-28, a PC
+        // queue of three such songs was reordered and called "3 songs sorted, 0 pairs checked")
+        fun data(s: Song) = if (s.summary == null || s.summary.hasData) s else Song(s.key, null, s.plannable)
+        val list = songs.take(MAX_SONGS).map(::data)
+        @Suppress("NAME_SHADOWING") val before = before?.let(::data)
         if (list.count { it.summary != null } < 3) return Result(refused = NOT_ENOUGH)
         val order = ArrayList<Int>()
         val stats = Stats()
@@ -321,13 +338,24 @@ object ForkBestMix {
         list.forEachIndexed { i, s -> if (s.summary != null) run.add(i) else flush(i) }
         flush(null)
         for (i in MAX_SONGS until songs.size) order.add(i)
-        return Result(order, list.size, stats.planned, stats.beatMatched)
+        return Result(order, list.count { it.summary != null }, stats.planned, stats.beatMatched) // rule 8: N is the songs with a summary
     }
 
     private fun sortRun(run: List<Int>, prev: Song?, list: List<Song>, planPair: ((String, String) -> Double)?, stats: Stats): List<Int> {
         val n = run.size
-        val start = DoubleArray(n) { if (prev?.summary != null) predict(prev.summary.tail, list[run[it]].summary!!.head) else 0.0 }
-        val pair = Array(n) { i -> DoubleArray(n) { j -> if (i == j) Double.POSITIVE_INFINITY else predict(list[run[i]].summary!!.tail, list[run[j]].summary!!.head) } }
+        // rule 4: a song never follows itself or another copy of itself (the same video twice, or the playing song again)
+        fun same(a: Song?, b: Song) = a != null && a.key == b.key
+        val start = DoubleArray(n) {
+            val s = list[run[it]]
+            if (same(prev, s)) SAME_SONG else if (prev?.summary != null) predict(prev.summary.tail, s.summary!!.head) else 0.0
+        }
+        val pair = Array(n) { i ->
+            DoubleArray(n) { j ->
+                if (i == j) Double.POSITIVE_INFINITY
+                else if (same(list[run[i]], list[run[j]])) SAME_SONG
+                else predict(list[run[i]].summary!!.tail, list[run[j]].summary!!.head)
+            }
+        }
         var order = optimize(start, pair)
         if (planPair == null) return order.map { run[it] }
         val done = HashMap<String, Double>() // "from>to" (indices into the run, -1: the song before) → its planned cost
@@ -338,7 +366,7 @@ object ForkBestMix {
                 val from = if (k > 0) order[k - 1] else -1
                 val fromSong = if (from < 0) prev else list[run[from]]
                 val toSong = list[run[to]]
-                if (done.containsKey("$from>$to") || fromSong?.plannable != true || !toSong.plannable) return@forEachIndexed
+                if (done.containsKey("$from>$to") || fromSong?.plannable != true || !toSong.plannable || same(fromSong, toSong)) return@forEachIndexed
                 pending.add(from to to)
             }
             if (pending.isEmpty()) break

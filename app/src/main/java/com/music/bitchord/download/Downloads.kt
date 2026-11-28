@@ -1142,7 +1142,7 @@ object Downloads {
      * (see [downloadNow]) has nowhere to be restored from and is reported as
      * interrupted as before.
      */
-    internal fun onStopped(context: Context, reason: String = STOPPED_BY_ANDROID) { // fork: + reason
+    internal fun onStopped(context: Context, reason: String = STOPPED_BY_ANDROID, forkRefused: Boolean = false) { // fork: + reason, + forkRefused (ForkDownloadHelpers.forkRecoverable)
         val (recoverable, abandoned) = synchronized(lock) {
             // fork: a [downloadNow] batch's claims belong to its own job, not to this service, and stay ([batchClaims])
             val services = running.keys.filter { it !in batchClaims }
@@ -1154,7 +1154,7 @@ object Downloads {
             // LinkedHashMap and survives both this call and process death, so
             // the restarted drain picks up where this one stopped rather than
             // in whatever order the old workers happened to be holding.
-            val durable = recoverableDownloads(ids, pendingJobs)
+            val durable = forkRecoverable(ids, pendingJobs, forkRefused) // fork: was recoverableDownloads(ids, pendingJobs); none when Android refused the foreground
             durable.forEach { job -> pending[job.videoId] = job.toSong() }
             durable to (ids - durable.map { it.videoId }.toSet())
         }

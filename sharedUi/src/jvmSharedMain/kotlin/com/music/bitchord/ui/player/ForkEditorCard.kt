@@ -126,7 +126,7 @@ internal fun EditorSongRow(deck: MixDeck, modifier: Modifier = Modifier) {
             Text("${deck.bpm.roundToInt()} BPM", color = CardGrey, fontSize = 12.sp, maxLines = 1)
             Spacer(Modifier.width(8.dp))
         }
-        ForkCamelot.code(deck.key)?.let { code ->
+        keyPillCode(deck)?.let { code ->
             KeyPill(code, deck.key.trim())
             Spacer(Modifier.width(8.dp))
         }
@@ -142,14 +142,22 @@ internal fun songDuration(ms: Long): String {
     return String.format(Locale.ROOT, "%d:%02d", s / 60, s % 60)
 }
 
+/** §14 rule 19: no pill under a key confidence of 0.5. */
+internal const val KEY_PILL_MIN_CONFIDENCE = 0.5
+
+/**
+ * The Camelot code [deck]'s pill shows, or null for no pill: no key (MixDeck.key is blank when the analysis isn't
+ * usable), a name with no Camelot code, or (§14 rule 19, extension b2c2cca) a key confidence under
+ * [KEY_PILL_MIN_CONFIDENCE]. The confidence is the native analyser's r, the winning key table's correlation with the
+ * song's pitch profile (fork_key_strength.h, 2026-11-28), on the extension's scale; before that it was a 0.001-0.035
+ * score gap and the floor was left out because it hid every key.
+ */
+internal fun keyPillCode(deck: MixDeck): String? =
+    if (deck.keyConfidence >= KEY_PILL_MIN_CONFIDENCE) ForkCamelot.code(deck.key) else null
+
 /**
  * §14 rule 8: the Camelot code in a teal pill; the key's name ("F# major") is its tooltip on the PC (hover) and its
- * content description on the phone (a long-press shows the same tooltip there). Which keys get one is the deck's
- * own rule: MixDeck.key is blank when the analysis isn't usable, and every key the analysis names is shown, as
- * upstream's decks always showed it. The spec's "no pill under a key confidence of 0.5" (extension b2c2cca) is not
- * applied: the native analyser's keyConfidence is the gap between its two best key scores over the best, x4
- * (audio_analysis.cpp), and the PC's 27 cached analyses on 2026-11-28 measured 0.001-0.035, so 0.5 would hide every
- * key. The extension's 0.5 is on its own correlation scale; MixDeck doesn't carry a confidence either.
+ * content description on the phone (a long-press shows the same tooltip there). Which keys get one: [keyPillCode].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

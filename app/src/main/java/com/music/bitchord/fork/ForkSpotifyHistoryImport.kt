@@ -42,12 +42,11 @@ import kotlin.math.min
  * as the recorder does for a track with no stated runtime.
  *
  * [ListeningStats.record] can't be called for this: it files every sample under *now*. And
- * [ListeningStats.importAll] replaces everything (a restore). So the existing months are read with
- * [ListeningStats.exportAll], the imported months are added into them here, and the whole set is
- * handed back to [ListeningStats.importAll], which also drops its open month and cached summary so
- * the Replay redraws. Listening sampled between that read and that write (well under a second,
- * the merge only — the export is read and folded before) is lost; an import is a rare, deliberate
- * act and that is the price of not editing the upstream file.
+ * [ListeningStats.importAll] replaces everything (a restore): it deletes every month and rewrites
+ * them, which "Recent plays" running every 3 hours made dangerous (audit 2026-11-28 #1). So the
+ * imported months are added, one by one, into each month's freshest copy (the open month's own
+ * bucket, else its file) by `ListeningStats.forkMergeMonths` ([ForkStatsMonths]), under the store's
+ * write and bucket locks; other months are never touched, and nothing the player sampled is lost.
  *
  * ## Which track a play is
  *
@@ -194,7 +193,7 @@ object ForkSpotifyHistoryImport {
         val known = knownTracks(ListeningStats.exportAll())
 
         val delta = HashMap<String, Delta>()
-        val newSeen = ArrayList<Pair<Long, Long>>()
+        val newSeen = HashMap<String, ArrayList<Pair<Long, Long>>>()
         var imported = 0; var counted = 0; var ms = 0L; var dupes = 0; var old = 0; var empty = 0
 
         for (p in parsed.plays) {
@@ -205,7 +204,7 @@ object ForkSpotifyHistoryImport {
             if (month < oldest) { old++; continue }
             val titleHash = hash(ForkSpotifyExport.coreTitle(p.title))
             if (seen.claim(titleHash, p.playedAt)) { dupes++; continue }
-            newSeen += titleHash to p.playedAt
+            newSeen.getOrPut(month.toString()) { ArrayList() } += titleHash to p.playedAt
 
             val length = lengths[p.key] ?: 0L
             val threshold = if (length > 0) min(length / 2, PLAY_CEILING_MS).coerceAtLeast(PLAY_FLOOR_MS) else PLAY_FLOOR_MS
@@ -225,19 +224,11 @@ object ForkSpotifyHistoryImport {
         }
 
         if (delta.isNotEmpty()) {
-            // Read again just before writing, so the window in which the player's samples could be
-            // lost is the merge alone (see the class note).
-            val existing = ListeningStats.exportAll().associateBy { it.month }
-            val merged = (existing.keys + delta.keys).map { key ->
-                val d = delta[key]
-                val base = existing[key]
-                when {
-                    d == null -> base!!
-                    else -> d.into(base ?: StoredBucket(month = key))
-                }
-            }
-            ListeningStats.importAll(merged)
-            seen.append(seenFile, newSeen)
+            // Only the months with plays are rewritten, each from its freshest copy and under the
+            // store's own locks (ForkStatsMonths, audit 2026-11-28 #1); only the plays of months
+            // that were written are noted as seen, so a month that couldn't be is tried again.
+            val written = ListeningStats.forkMergeMonths(delta.mapValues { (_, d) -> { base: StoredBucket -> d.into(base) } })
+            seen.append(seenFile, written.flatMap { newSeen[it].orEmpty() })
         }
 
         val lib = parsed.library

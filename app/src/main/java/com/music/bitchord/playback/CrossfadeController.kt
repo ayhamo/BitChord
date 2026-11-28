@@ -293,6 +293,10 @@ class CrossfadeController(
      * traded places.
      */
     private var handedOff = false
+        set(value) { if (value && !field) forkHandedOffAtMs = SystemClock.elapsedRealtime(); field = value } // fork: when, for playback.md rule 7 (forkBoundaryPress)
+
+    /** fork: when [handedOff] last became true; see [forkBoundaryPress]. */
+    private var forkHandedOffAtMs = 0L
 
     /**
      * How many items the queue held when the standby was loaded with a copy of
@@ -921,6 +925,27 @@ class CrossfadeController(
         if (phase != Phase.IDLE) bail()
     }
 
+    /**
+     * Fork: playback.md "The queue during a mix" rule 7 ([com.music.bitchord.playback.smart.automixv2.ForkMixQueueRules.atBoundary]). A Next or Previous
+     * that reaches the session just after the handoff (within [com.music.bitchord.playback.smart.automixv2.ForkMixQueueRules.PHONE_BOUNDARY_MS];
+     * upstream's `StableSessionPlayer` now hands it to the new deck) was pressed while the old song was still shown:
+     * Next ends the mix and the new song goes on where it is, Previous ends it and plays the new song from its start.
+     * Neither presses again (a Next there had skipped the new song too). True when the press was carried out here.
+     */
+    fun forkBoundaryPress(next: Boolean): Boolean {
+        // A skip's own blend is the listener's Next already: a second press there is a second skip. A bail (the
+        // first boundary press's own) is no mix a second press could mean (ForkMixQueueRules.phoneMixRunning).
+        val running = com.music.bitchord.playback.smart.automixv2.ForkMixQueueRules.phoneMixRunning(phase == Phase.IDLE, phase == Phase.SLEEP_FADE, forkSkip.isSkipBlend(), phase == Phase.BAILING)
+        val since = SystemClock.elapsedRealtime() - forkHandedOffAtMs
+        val action = com.music.bitchord.playback.smart.automixv2.ForkMixQueueRules.atBoundary(next, running, handedOff, com.music.bitchord.playback.smart.automixv2.ForkMixQueueRules.phoneNamed(since))
+        if (action == com.music.bitchord.playback.smart.automixv2.ForkMixQueueRules.Boundary.ORDINARY) return false
+        val newSong = incoming ?: return false
+        Log.d(TAG, "${if (next) "Next" else "Previous"} ${since}ms after the handoff: acts on the new song ($action)")
+        onSkipRequested()
+        if (action == com.music.bitchord.playback.smart.automixv2.ForkMixQueueRules.Boundary.RESTART_NEW) newSong.seekTo(0L)
+        return true
+    }
+
     /** fork: the leaving side of a mix the listener paused ramps away instead of following the pause; see [forkListenerPause]. */
     private var forkPauseBail = false
 
@@ -1149,7 +1174,7 @@ class CrossfadeController(
         if (configuredFadeMs() <= 0L) return
         // Repeat-all over a one-item queue resolves "next" to the current item:
         // blending it would be the same recording played against itself.
-        if (isSelfTransition(player.currentMediaItemIndex, player.nextMediaItemIndex)) return
+        if (isSelfTransition(player.currentMediaItemIndex, player.nextMediaItemIndex) || player.forkNextIsSelf()) return // fork: + the same song twice in a row (playback.md rule 6, ForkMixQueueRules)
         val fade = fadeFor(duration)
         if (fade <= 0L) return
 
@@ -1195,7 +1220,7 @@ class CrossfadeController(
         com.music.bitchord.playback.smart.ForkAnalysisFocus.set(currentItem.mediaId, if (nextIndex == C.INDEX_UNSET) null else player.getMediaItemAt(nextIndex).mediaId) // fork: also at the end of the queue and on video rows, which return before requestAnalysisAround
         if (nextIndex == C.INDEX_UNSET) return
         // One-item repeat-all: "next" is the song already playing, never a pair.
-        if (isSelfTransition(player.currentMediaItemIndex, nextIndex)) return
+        if (isSelfTransition(player.currentMediaItemIndex, nextIndex) || player.forkNextIsSelf()) { AppSettings.smartTransitionWindow.value = null; return } // fork: + the same song twice in a row, and no marker for a mix that won't come (playback.md rule 6, ForkMixQueueRules)
         val nextItem = player.getMediaItemAt(nextIndex)
         // Even a manual catalogue match is still video-origin. AutoMix's
         // analysis and cueing are deliberately never applied to either side
@@ -2391,6 +2416,7 @@ class CrossfadeController(
             artworkUrl = item.mediaMetadata.artworkUri?.toString(),
             bpm = if (analysis.isUsable) analysis.bpm else 0.0,
             key = if (analysis.isUsable) analysis.key else "",
+            keyConfidence = analysis.keyConfidence, // fork: editor.md §14 rule 19
             durationMs = durationMs.takeIf { it > 0L } ?: (analysis.duration * 1000).roundToLong(),
             waveStart = from,
             waveEnd = to,
@@ -2483,6 +2509,7 @@ class CrossfadeController(
             artworkUrl = item.mediaMetadata.artworkUri?.toString(),
             bpm = analysis.bpm,
             key = analysis.key,
+            keyConfidence = analysis.keyConfidence, // fork: editor.md §14 rule 19
             durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0L }
                 ?: (analysis.duration * 1000).roundToLong(),
             waveStart = from,

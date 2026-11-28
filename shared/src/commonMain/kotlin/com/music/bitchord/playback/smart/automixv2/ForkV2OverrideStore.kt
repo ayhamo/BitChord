@@ -85,6 +85,36 @@ object ForkV2OverrideStore {
     fun put(fromId: String, toId: String, override: ForkV2MixOverride): String? =
         write(pairKey(fromId, toId), ForkV2MixOverride.normalize(override))
 
+    /** One pair for [putAll]: the pair's whole edit, as [put] takes it. */
+    class Put(val fromId: String, val toId: String, val override: ForkV2MixOverride)
+
+    /**
+     * [put] for many pairs at once (a mix file's import): each pair is written as [put] writes it, in
+     * order, with its own `savedAt` from [clock], the locked cap checked and the unlocked cap applied
+     * after each one, so the map comes out as [put] in a loop leaves it. Returns, per item, null when
+     * saved or [put]'s refusal sentence.
+     *
+     * Why: an import of a 388-mix file called [put] per mix, and each [put] encodes and saves the whole
+     * map and tells [changes] and ForkMixPicks, which rebuilds its view of every pair: quadratic work on
+     * the UI thread, a freeze on the PC and an ANR risk on the phone (audit 2026-11-28 area 3 #3). Here
+     * the map changes once, is saved once and [changes] bumps once.
+     */
+    fun putAll(items: List<Put>): List<String?> {
+        if (items.isEmpty()) return emptyList()
+        val writes = items.map { Triple(pairKey(it.fromId, it.toId), ForkV2MixOverride.normalize(it.override), clock()) }
+        var refusals: List<String?> = emptyList()
+        map.update { old ->
+            val next = LinkedHashMap(old)
+            refusals = writes.map { (key, ov, now) -> step(next, key, ov, now) }
+            next
+        }
+        if (refusals.any { it == null }) {
+            persist()
+            bump()
+        }
+        return refusals
+    }
+
     /** drops the pair's override (Reset to Auto) */
     fun reset(fromId: String, toId: String) {
         write(pairKey(fromId, toId), null)
@@ -162,26 +192,35 @@ object ForkV2OverrideStore {
         var refusal: String? = null
         val now = clock()
         map.update { old ->
-            refusal = null
-            val was = old[key]
-            if (ov != null && ov.lock && was?.lock != true &&
-                old.values.count { it.lock } >= ForkV2MixOverride.MAX_LOCKED
-            ) {
-                refusal = LOCK_CAP_REFUSAL
-                return@update old
-            }
             val next = LinkedHashMap(old)
-            next.remove(key)
-            if (ov != null) {
-                ov.engine = ENGINE
-                ov.savedAt = now
-                next[key] = ov
-            }
-            capped(next)
+            refusal = step(next, key, ov, now)
+            if (refusal != null) old else next
         }
         if (refusal != null) return refusal
         persist()
         bump()
+        return null
+    }
+
+    /**
+     * One write into [next] ([put], [reset], each item of [putAll]): the locked cap's refusal (and
+     * [next] untouched), or the pair moved to the end with `engine` and `savedAt` stamped and the
+     * unlocked cap applied, and null.
+     */
+    private fun step(next: LinkedHashMap<String, ForkV2MixOverride>, key: String, ov: ForkV2MixOverride?, now: Long): String? {
+        val was = next[key]
+        if (ov != null && ov.lock && was?.lock != true &&
+            next.values.count { it.lock } >= ForkV2MixOverride.MAX_LOCKED
+        ) {
+            return LOCK_CAP_REFUSAL
+        }
+        next.remove(key)
+        if (ov != null) {
+            ov.engine = ENGINE
+            ov.savedAt = now
+            next[key] = ov
+        }
+        capped(next)
         return null
     }
 

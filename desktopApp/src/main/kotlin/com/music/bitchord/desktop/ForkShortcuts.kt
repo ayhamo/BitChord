@@ -20,12 +20,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.awtEventOrNull
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -37,9 +39,11 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.desktop.forkicons.DesktopIcons
+import java.awt.KeyboardFocusManager
 import java.awt.event.KeyEvent as AwtKeyEvent
 
 /** The help dialog's groups (Revived's `DesktopShortcutCategory`). */
@@ -96,8 +100,14 @@ internal enum class ForkShortcut(
         }
 
     companion object {
-        fun matching(keyCode: Int, ctrl: Boolean, alt: Boolean, shift: Boolean): ForkShortcut? =
+        /**
+         * [codePoint] is the character the key-down carries. Ctrl+/ is also matched by its slash and
+         * by the keypad's /: on QWERTZ and AZERTY layouts / is Shift+7 or Shift+:, so VK_SLASH with
+         * Ctrl alone (Revived's only binding) cannot be typed there (audit area 1, item 11).
+         */
+        fun matching(keyCode: Int, ctrl: Boolean, alt: Boolean, shift: Boolean, codePoint: Int = 0): ForkShortcut? =
             entries.firstOrNull { it.keyCode == keyCode && it.ctrl == ctrl && it.alt == alt && it.shift == shift }
+                ?: SHOW_SHORTCUTS.takeIf { ctrl && !alt && (codePoint == '/'.code || keyCode == AwtKeyEvent.VK_DIVIDE) }
     }
 }
 
@@ -107,6 +117,8 @@ internal data class ForkShortcutKey(
     val alt: Boolean = false,
     val shift: Boolean = false,
     val pressed: Boolean = true,
+    /** The character the key-down carries, for [ForkShortcut.matching]'s layout-independent Ctrl+/. */
+    val codePoint: Int = 0,
 )
 
 /**
@@ -116,7 +128,11 @@ internal data class ForkShortcutKey(
 internal class ForkShortcutDispatcher {
     private val heldKeys = mutableSetOf<Int>()
 
-    /** A key-up can be lost when the window itself loses focus. */
+    /**
+     * A key-up can be lost when the window itself loses focus (Alt+Tab, or picture in picture
+     * hiding the main window mid-press); [ForkShortcuts.resetHeld] calls this then, else the next
+     * press of that key would be taken for a repeat and ignored.
+     */
     fun reset() { heldKeys.clear() }
 
     /** True only when this key-down was captured as a shortcut. */
@@ -132,7 +148,7 @@ internal class ForkShortcutDispatcher {
             release(key.keyCode)
             return null
         }
-        val shortcut = ForkShortcut.matching(key.keyCode, key.ctrl, key.alt, key.shift) ?: return null
+        val shortcut = ForkShortcut.matching(key.keyCode, key.ctrl, key.alt, key.shift, key.codePoint) ?: return null
         if (shortcutsModalOpen && shortcut != ForkShortcut.SHOW_SHORTCUTS) return null
         if (anotherModalOpen) return null
         if (editableFocused && shortcut != ForkShortcut.SHOW_SHORTCUTS && shortcut != ForkShortcut.QUICK_SEARCH) return null
@@ -166,6 +182,12 @@ internal class ForkShortcutActions(
  *   text field keeps Ctrl+Left, Shift+Left and the rest for its caret. Space acts on the typed
  *   character instead: a text field consumes the typed space, while its key-down would still
  *   bubble here and pause the music in the middle of a search.
+ *
+ * A text field does not consume a key-down it has no command for, so Alt+S, Alt+Up or Ctrl+Alt+L
+ * still bubbled to [onKey] while typing; Ctrl+Alt is also AltGr on Polish, German and other
+ * layouts, where Ctrl+Alt+L types ł. So, as Revived's dispatcher asks, [onKey] passes whether a text
+ * field owns the keyboard ([editableFocused]) and whether a modal flyout or dialog is up
+ * ([modalCount], the window's Escape stack), and both hold the keys (audit area 1, item 3).
  */
 internal object ForkShortcuts {
     private val dispatcher = ForkShortcutDispatcher()
@@ -175,6 +197,30 @@ internal object ForkShortcuts {
         private set
 
     internal var actions: ForkShortcutActions? = null
+
+    /** The open modal flyouts of the window's Escape stack ([ForkFlyoutSnapshot.modalCount]); set by [ForkShortcutsOverlay]. */
+    internal var modalCount: () -> Int = { 0 }
+
+    /** Forgets held keys and the typed space's latch; called when the window loses the keyboard. */
+    fun resetHeld() {
+        dispatcher.reset()
+        spaceArmed = true
+    }
+
+    /**
+     * Whether a text field owns the keyboard: Compose desktop hands its window's content component
+     * the field's input-method requests while a text input session is open (ComposeSceneMediator's
+     * `currentInputMethodRequests`, set by `enableInput`, cleared by `disableInput`), and nothing
+     * else does. Read from the AWT component the key came from, else the focus owner.
+     */
+    private fun KeyEvent.editableFocused(): Boolean {
+        val component = awtEventOrNull?.component
+            ?: runCatching { KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner }.getOrNull()
+        return runCatching { component?.inputMethodRequests != null }.getOrDefault(false)
+    }
+
+    /** Modal flyouts other than the Ctrl+/ dialog itself (a [ForkDialogFrame], so one of them while open). */
+    private fun otherModals(): Int = (modalCount() - if (dialogOpen) 1 else 0).coerceAtLeast(0)
 
     /** The typed space acts once per press: re-armed by its release, or by a pause in the repeats. */
     private var spaceArmed = true
@@ -189,6 +235,7 @@ internal object ForkShortcuts {
         alt = isAltPressed,
         shift = isShiftPressed,
         pressed = pressed,
+        codePoint = utf16CodePoint,
     )
 
     fun onPreviewKey(event: KeyEvent): Boolean {
@@ -198,9 +245,9 @@ internal object ForkShortcuts {
         }
         if (event.type != KeyEventType.KeyDown) return false
         val key = event.toKey(pressed = true)
-        val match = ForkShortcut.matching(key.keyCode, key.ctrl, key.alt, key.shift) ?: return false
+        val match = ForkShortcut.matching(key.keyCode, key.ctrl, key.alt, key.shift, key.codePoint) ?: return false
         if (match == ForkShortcut.SHOW_SHORTCUTS) {
-            if (dispatcher.dispatch(key, editableFocused = false, shortcutsModalOpen = dialogOpen, anotherModalOpen = false) != null) toggleDialog()
+            if (dispatcher.dispatch(key, editableFocused = false, shortcutsModalOpen = dialogOpen, anotherModalOpen = otherModals() > 0) != null) toggleDialog()
             return true
         }
         // The dialog holds the keys it lists; Escape and the rest still reach it.
@@ -213,6 +260,7 @@ internal object ForkShortcuts {
         // KEY_TYPED arrives as neither down nor up.
         if (event.type != KeyEventType.KeyDown && event.type != KeyEventType.KeyUp) {
             if (event.utf16CodePoint != ' '.code || event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return false
+            if (otherModals() > 0) return false
             val now = System.currentTimeMillis()
             val fresh = spaceArmed || now - lastSpaceAt > 700
             lastSpaceAt = now
@@ -225,7 +273,7 @@ internal object ForkShortcuts {
         if (event.type != KeyEventType.KeyDown) return false
         val key = event.toKey(pressed = true)
         if (key.keyCode == AwtKeyEvent.VK_SPACE) return false
-        val shortcut = dispatcher.dispatch(key, editableFocused = false, shortcutsModalOpen = false, anotherModalOpen = false) ?: return false
+        val shortcut = dispatcher.dispatch(key, editableFocused = event.editableFocused(), shortcutsModalOpen = false, anotherModalOpen = otherModals() > 0) ?: return false
         when (shortcut) {
             ForkShortcut.QUICK_SEARCH, ForkShortcut.SHOW_SHORTCUTS, ForkShortcut.PLAY_PAUSE -> return false.also { dispatcher.release(key.keyCode) }
             ForkShortcut.PICTURE_IN_PICTURE -> ForkPip.toggle()
@@ -268,7 +316,26 @@ internal object ForkShortcuts {
 @Composable
 internal fun ForkShortcutsOverlay(actions: ForkShortcutActions) {
     SideEffect { ForkShortcuts.actions = actions }
+    val flyouts = currentForkFlyouts()
+    SideEffect { ForkShortcuts.modalCount = { flyouts?.snapshot?.value?.modalCount ?: 0 } }
+    // A key-up is lost when the window loses focus mid-press (Alt+Tab, picture in picture).
+    val focused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(focused) { if (!focused) ForkShortcuts.resetHeld() }
     if (ForkShortcuts.dialogOpen) ForkKeyboardShortcutsDialog(onDismiss = ForkShortcuts::dismissDialog)
+}
+
+/**
+ * Settings > Player, last row: opens the Ctrl+/ list. Revived reaches it by the key alone; a row
+ * keeps it reachable where the layout makes Ctrl+/ awkward (audit area 1, item 11).
+ */
+@Composable
+internal fun ForkShortcutsSettingsRow() {
+    SettingsRow(
+        DesktopIcons.Settings.Tune,
+        "Keyboard shortcuts",
+        "Every key the app answers to. Ctrl+/ opens this list from anywhere",
+        onClick = ForkShortcuts::toggleDialog,
+    )
 }
 
 /**

@@ -29,10 +29,10 @@ import kotlin.math.min
  *   curve is RMS over 16-beat windows; TrackAnalyzer's is its own scale and spacing, so the Auto
  *   length's "calm" test (energy share under 0.7) is approximate.
  * - camelotNum / camelotLetter ← [ForkV2BeatGrid.camelot] of key; keyName ← key; keyConfidence ←
- *   keyConfidence. CAUTION: the phone only trusts the evidence's key correlation (0.5-0.9) here and sets
- *   0 for the native analyser's key (whose "confidence" is a 0-0.1 gap). If TrackAnalyzer's
- *   keyConfidence is the native gap, Automix v2's key rules (TRUSTED_KEY 0.65) simply never fire;
- *   run [ForkKeyExtractor.detect] on the decoded mono to get the PC's value.
+ *   keyConfidence. CAUTION: [ForkV2Automix.merge] then sets 0 for the native analyser's key and only
+ *   trusts the evidence's key ([ForkKeyExtractor], the PC's way) or Apple's. Since 2026-11-28 the native
+ *   keyConfidence is r on the same correlation scale (fork_key_strength.h; it was a 0.001-0.035 score
+ *   gap), but its key is still the native template's, which the benchmark found right far less often.
  * - vocals ← vocalWindows (the open-unmix output per window: startTime, frameRate, values), the
  *   same thing the phone keeps; levelWindows are not used.
  * - musicVideo ← the [musicVideo] argument (TrackAnalysis has no such field).

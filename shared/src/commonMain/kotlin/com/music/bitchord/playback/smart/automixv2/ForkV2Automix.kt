@@ -125,7 +125,8 @@ object ForkV2Automix {
 
     /** The evidence fields into [a]; the key only when [ForkKeyExtractor] named one the grid table reads. */
     internal fun merge(a: ForkV2Analysis, ev: ForkV2Analysis?) {
-        // The native analyser's key confidence is a 0-0.1 gap, never the 0.5-0.9 correlation v2's rules read.
+        // The native analyser's key is its own template's (its confidence is r since 2026-11-28, but the key itself is
+        // right far less often than the PC's way), so v2 reads only the evidence's or Apple's.
         a.keyConfidence = 0.0
         if (ev == null) return
         a.subBassRatio = ev.subBassRatio

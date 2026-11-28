@@ -136,15 +136,15 @@ object SpotifyCanvasQuery {
         fun canvasHash(forceRefresh: Boolean = false): String {
             val current = hash
             val age = now() - checkedAt
-            val fresh = checkedAt != 0L && if (forceRefresh) {
+            val fresh = checkedAt != 0L && if (forceRefresh) { // fork: forceRefresh rate-limited (FORCE_MIN_MS, lastFoundNew); was one if
                 age < FORCE_MIN_MS || (!lastFoundNew && age < MISSED_TTL_MS)
             } else {
                 age < (if (current != null) FOUND_TTL_MS else MISSED_TTL_MS)
             }
-            if (fresh) return current ?: KNOWN_CANVAS_HASH
+            if (fresh) return current ?: KNOWN_CANVAS_HASH // fork
             checkedAt = now()
             val found = lookUp()
-            lastFoundNew = found != null && found != current
+            lastFoundNew = found != null && found != current // fork
             if (found != null) hash = found
             return hash ?: KNOWN_CANVAS_HASH
         }
@@ -161,7 +161,7 @@ object SpotifyCanvasQuery {
         private companion object {
             const val FOUND_TTL_MS = 12L * 60 * 60 * 1000
             const val MISSED_TTL_MS = 30L * 60 * 1000
-            const val FORCE_MIN_MS = 5L * 60 * 1000
+            const val FORCE_MIN_MS = 5L * 60 * 1000 // fork
         }
     }
 

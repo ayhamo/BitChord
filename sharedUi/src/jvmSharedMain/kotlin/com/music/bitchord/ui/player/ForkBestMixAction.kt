@@ -27,7 +27,7 @@ import java.io.File
  * `crossfade.js` bestMix / restoreOrder, b89f347). The sort itself is [ForkBestMix] (pure).
  *
  * - Rule 1: "Best Mix order" never runs on its own; "Restore order" puts the songs it moved back in
- *   their old order, songs added since after them, until the queue is replaced (none of them left).
+ *   their old order, songs added since after them, until the queue is replaced (fewer than half left).
  * - Rule 2: the playing song stays and starts the path; the up to 50 songs after it are sorted, not
  *   the Autoplay suggestions ([QueueTier.AUTOPLAY] entries are left where they are, after the queue).
  * - Rule 3: a song's summary from its saved analysis (each app's analyses folder through
@@ -38,6 +38,15 @@ import java.io.File
  *   (Automix v2, Auto, default settings, playhead 30 s, earliest 34.5 s, as the PC's Spotify bench).
  * - Rule 7: the queue's entries are moved, never fetched again, by each app's [Queue]; analyses are
  *   not waited for. Rule 8: the one-line [status].
+ *
+ * Audit of 2026-11-28 (best-mix.md blob e5329c0f, rule 1; the extension's b2c2cca `crossfade.js`):
+ * - Neither Best Mix order nor Restore runs while a mix is playing ([Queue.mixPlaying]: "a mix is
+ *   playing"): rewriting the queue mid-transition would end it (the phone's standby player holds a copy
+ *   of the queue taken when the transition armed; the PC's hand-over looks the incoming row up).
+ * - Restore is disabled and refused while a sort runs, and is dropped once the queue was replaced:
+ *   fewer than half of the songs it would move are still in it (the playing song counted).
+ * - The song that played when Best Mix sorted leads the restored songs, so after going back a song
+ *   it is no longer left at the end of them.
  */
 object ForkBestMixAction {
 
@@ -55,7 +64,13 @@ object ForkBestMixAction {
          * Throws when another song is playing now.
          */
         fun reorder(currentId: String?, ids: List<String>): Int
+
+        /** Whether a mix (a crossfade or Automix transition) is under way now; the queue is not rewritten then (rule 1). */
+        fun mixPlaying(): Boolean = false
     }
+
+    /** Rule 1's refusal while a transition runs. */
+    const val MIX_PLAYING = "a mix is playing"
 
     @Volatile
     var queue: Queue? = null
@@ -68,7 +83,19 @@ object ForkBestMixAction {
     @Volatile
     var savedAnalysis: ((String) -> TrackAnalysis?)? = null
 
-    private val store by lazy { AnalysisStore { analysisHome ?: File(".") } }
+    /**
+     * The saved-analysis read for one press of Best Mix order: [savedAnalysis], else a new [AnalysisStore] over
+     * [analysisHome]. New per press (audit 2026-11-28, item 16): [AnalysisStore.load] remembers "no file" for
+     * the life of its instance and only a save through that same instance forgets it, while the analysers save
+     * through their own instances, so one store kept here read a song analysed after the first press as
+     * unanalysed for the rest of the session (Apple's summary at best, never planned). Within one press the
+     * cache is harmless.
+     */
+    internal fun savedLoader(): (String) -> TrackAnalysis? {
+        savedAnalysis?.let { return it }
+        val store = AnalysisStore { analysisHome ?: File(".") }
+        return store::load
+    }
 
     var status by mutableStateOf<String?>(null)
         private set
@@ -99,18 +126,27 @@ object ForkBestMixAction {
     }
 
     fun restore() {
-        if (!canRestore) return
+        if (queue == null || undo == null) return
+        if (busy) {
+            status = "Best Mix: Best Mix is sorting"
+            return
+        }
         busy = true
         scope.launch {
             status = try {
                 val q = queue ?: throw IllegalStateException("this app has no queue")
                 q.refusal()?.let { throw IllegalStateException(it) }
+                if (q.mixPlaying()) throw IllegalStateException(MIX_PLAYING)
                 val u = undo ?: throw IllegalStateException("nothing to restore")
-                val now = q.snapshot()?.second.orEmpty().map { it.videoId }.toSet()
-                undo = null
-                if (u.second.none { it in now }) "Best Mix: nothing to restore (the queue was replaced)"
-                else {
-                    q.reorder(null, u.second)
+                val snap = q.snapshot()
+                val ids = restoreIds(u.first, u.second, snap?.first?.videoId, snap?.second.orEmpty().map { it.videoId })
+                if (ids == null) {
+                    // the queue was replaced (a new playlist, a radio): Restore is no longer offered
+                    undo = null
+                    "Best Mix: nothing to restore (the queue was replaced)"
+                } else {
+                    q.reorder(null, ids)
+                    undo = null
                     "Best Mix: the queue is back in its old order"
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -126,6 +162,7 @@ object ForkBestMixAction {
     private suspend fun sort(): String {
         val q = queue ?: return "Best Mix: this app has no queue"
         q.refusal()?.let { return "Best Mix: $it" }
+        if (q.mixPlaying()) return "Best Mix: $MIX_PLAYING"
         val (current, after) = q.snapshot() ?: return "Best Mix: nothing is playing"
         val upcoming = after.filter { it.queueTier != QueueTier.AUTOPLAY }
         val ids = upcoming.map { it.videoId }
@@ -134,10 +171,11 @@ object ForkBestMixAction {
             val analyses = HashMap<String, ForkV2Analysis>()
             val summaries = HashMap<String, ForkBestMix.Summary>()
             val all = (listOf(current) + songs).distinctBy { it.videoId }
+            val load = savedLoader()
             coroutineScope {
                 // a few at a time: the Apple lookups go to the network
                 all.chunked(6).forEach { chunk ->
-                    chunk.map { s -> async { s to summaryOf(s) } }.awaitAll().forEach { (s, r) ->
+                    chunk.map { s -> async { s to summaryOf(s, load) } }.awaitAll().forEach { (s, r) ->
                         r?.first?.let { analyses[s.videoId] = it }
                         r?.second?.let { summaries[s.videoId] = it }
                     }
@@ -160,28 +198,68 @@ object ForkBestMixAction {
         if (order == ids) return ForkBestMix.ALREADY_BEST
         // the queue may have moved on while the songs were read and planned
         if (q.snapshot()?.first?.videoId != current.videoId) return "Best Mix: the song changed meanwhile; press Best Mix order again"
+        // a mix that began while the songs were read and planned is not cut short either (rule 1)
+        if (q.mixPlaying()) return "Best Mix: $MIX_PLAYING"
         q.reorder(current.videoId, order)
         undo = current.videoId to ids
         return ForkBestMix.message(result)
     }
 
-    /** Rule 3 for one song: (its analysis as v2 reads it, when saved; its summary), or null. */
-    private fun summaryOf(s: Song): Pair<ForkV2Analysis?, ForkBestMix.Summary?>? {
+    /**
+     * Rule 3 for one song: (its analysis as v2 reads it, when saved; its summary), or null.
+     *
+     * Apple-only summaries (the owner's "sort them, per spec", 2026-11-28; best-mix.md rules 2, 3, 8): a song
+     * with Apple's analysis and none of ours has Apple's summary ("apple", only while "Use Apple Music's
+     * analysis" is on), so it counts toward N and is sorted with the rest, as the extension's `crossfade.js`
+     * bestMix does; it is never planned (rule 6: no saved analysis, so not plannable). A saved analysis whose
+     * summary knows no field (which [ForkBestMix.sortQueue] counts as none, 4ac9460d) falls back to Apple's
+     * too, so only a song with neither our data nor Apple's stays in place; it keeps its saved analysis for
+     * the planner. [apple]: Apple's summary for a song, null without one (the store; tests pass their own).
+     */
+    internal fun summaryOf(
+        s: Song,
+        load: (String) -> TrackAnalysis?,
+        apple: (Song) -> ForkBestMix.Summary? = ::appleSummary,
+    ): Pair<ForkV2Analysis?, ForkBestMix.Summary?>? {
         val id = s.videoId
-        val t = runCatching { (savedAnalysis ?: store::load)(id) }.getOrNull()?.takeIf { it.isUsable && it.duration > 0 }
+        val t = runCatching { load(id) }.getOrNull()?.takeIf { it.isUsable && it.duration > 0 }
+        var ours: ForkV2Analysis? = null
         if (t != null) {
             val a = ForkV2Automix.analysisOf(t, id, t.duration)
-            if (a.durationSec > 0) return a to ForkBestMix.fromOurs(a)
+            if (a.durationSec > 0) {
+                val sum = ForkBestMix.fromOurs(a)
+                if (sum.hasData) return a to sum
+                ours = a
+            }
         }
+        val fromApple = runCatching { apple(s) }.getOrNull()?.takeIf { it.hasData }
+        if (fromApple != null) return ours to fromApple
+        return ours?.let { it to ForkBestMix.fromOurs(it) }
+    }
+
+    /** Rule 3's Apple summary: only while "Use Apple Music's analysis" is on; no audio, no offset check. */
+    private fun appleSummary(s: Song): ForkBestMix.Summary? {
         if (!ForkAppleAnalysisStore.enabled.value) return null
         ForkAppleAnalysisStore.noteSong(s)
-        val f = ForkAppleAnalysisStore.lookup(id) ?: return null
+        val f = ForkAppleAnalysisStore.lookup(s.videoId) ?: return null
         if (!(f.durationSec > 0)) return null
-        return null to ForkBestMix.fromApple(f.attrs, f.durationSec)
+        return ForkBestMix.fromApple(f.attrs, f.durationSec)
     }
 
     /** Rule 6: the planner's playhead (spotify-benchmark.md rule 5); earliest is it plus the app's own 4.5 s lead. */
     private const val PLAYHEAD_SEC = 30.0
+
+    /**
+     * Rule 1's Restore: the ids to put first after the playing song, or null when the queue was replaced (fewer
+     * than half of [moved] are still in it, the playing song [nowId] counted). [sortedAt], the song that played
+     * when Best Mix sorted, leads them, so after going back a song it isn't left at the end of them; not when it
+     * is still the playing one (a second copy of it further on keeps its place).
+     */
+    fun restoreIds(sortedAt: String?, moved: List<String>, nowId: String?, upcoming: List<String>): List<String>? {
+        val have = (listOfNotNull(nowId) + upcoming).toSet()
+        if (moved.count { it in have } * 2 < moved.size) return null
+        return listOfNotNull(sortedAt?.takeIf { it != nowId }) + moved
+    }
 
     /** Rule 7's reorder on a plain list (both apps' queues use it): [current] at [index] stays, [ids] first after it. */
     fun reordered(songs: List<Song>, index: Int, ids: List<String>): List<Song> {

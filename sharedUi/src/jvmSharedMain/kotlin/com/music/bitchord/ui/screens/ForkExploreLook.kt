@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -71,14 +71,24 @@ object ForkExploreCards {
 internal fun forkOldExploreCards(): Boolean =
     LocalForkPcLook.current && ForkExploreCards.old.collectAsState().value
 
+/**
+ * Lazy-list keys of [forkSectionedMoods], by position. They were made from the section's title and
+ * a row's first card, and the server can send two sections of one title, a blank one, or the same
+ * card heading a row in two sections: a repeated key throws in LazyColumn and took the Search page
+ * down (audit 2026-11-28). The index makes each unique; the title stays for readability.
+ */
+internal fun forkMoodSectionKey(sectionIndex: Int, title: String): String = "fork:mood-section:$sectionIndex:$title"
+
+internal fun forkMoodRowKey(sectionIndex: Int, rowIndex: Int): String = "fork:mood-row:$sectionIndex:$rowIndex"
+
 /** Revived's sectioned grid: a heading per section, then its cards in rows of [columns]. */
 internal fun LazyListScope.forkSectionedMoods(
     sections: List<MoodGenreSection>,
     columns: Int,
     onCategoryClick: (MoodGenre) -> Unit,
 ) {
-    sections.forEach { section ->
-        item(key = "fork:mood-section:${section.title}") {
+    sections.forEachIndexed { sectionIndex, section ->
+        item(key = forkMoodSectionKey(sectionIndex, section.title)) {
             // Revived's compact (desktop) heading: titleLarge, bold, 14 dp above and 10 dp below.
             Text(
                 text = section.title,
@@ -89,7 +99,7 @@ internal fun LazyListScope.forkSectionedMoods(
             )
         }
         val rows = section.items.distinctBy { it.browseId to it.params }.chunked(columns)
-        items(rows, key = { row -> "fork:${section.title}:${row.first().browseId}|${row.first().params}" }) { row ->
+        itemsIndexed(rows, key = { rowIndex, _ -> forkMoodRowKey(sectionIndex, rowIndex) }) { _, row ->
             MoodGenreRow(row = row, columns = columns, onCategoryClick = onCategoryClick)
         }
     }

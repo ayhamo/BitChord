@@ -89,6 +89,10 @@ internal fun ForkFlyoutHost(content: @Composable () -> Unit) {
     }
 }
 
+/** This window's flyout stack, for a reader outside it (ForkShortcutsOverlay); null outside a host. */
+@Composable
+internal fun currentForkFlyouts(): ForkFlyoutState? = LocalForkFlyouts.current
+
 /**
  * Puts a flyout on the Escape stack for as long as it is composed. Null [onDismiss] is an Escape
  * barrier; [delegateEscape] leaves Escape to the flyout's own router (Quick Search).

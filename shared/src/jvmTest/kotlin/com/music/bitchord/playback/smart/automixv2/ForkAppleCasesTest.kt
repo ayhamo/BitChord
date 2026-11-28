@@ -147,6 +147,80 @@ class ForkAppleCasesTest {
         assertTrue(floor(r.peakScore) >= 1.0, "peak ${r.peakScore}")
     }
 
+    /**
+     * Rule 5.2 (audit 2026-11-28, apple-analysis.md blob 66b20551): a bar moves onto its nearest beat only when
+     * that beat is within half a beat of it. The window 10-20 s holds beats 10.2 … 19.7; the bars at 9.8 and
+     * 20.1 lie outside it, 0.4 s from its edge beats, and used to come out as false downbeats there.
+     */
+    @Test
+    fun aBarOutsideTheWindowIsNotMovedOntoItsEdgeBeat() {
+        val beats = DoubleArray(61) { 0.2 + it * 0.5 }
+        val bars = doubleArrayOf(9.8, 12.2, 14.2, 20.1)
+        val side = ForkAppleAnalysis.track(beats, bars, 10.0, 20.0)!!
+        assertEquals(listOf(12.2, 14.2), side.downbeats.toList())
+        assertEquals(120.0, side.bpm, 1e-6)
+    }
+
+    /**
+     * Rule 5.8 (apple-cases.json blob 0720b85b, the "merge" group; the extension's scripts/apple_analysis_tests.mjs):
+     * which models still run ([ForkAppleAnalysis.missing]) and the fields after Apple's are laid over ours
+     * ([ForkAppleAnalysis.Mapped.applyTo], the extension's `merge`).
+     */
+    @Test
+    fun mergeCases() {
+        val all = cases()
+        val list = all["merge"] as List<Any?>
+        assertEquals(5, list.size)
+        fun grid(o: Any?) = (o as? Map<String, Any?>)?.let { ForkV2Analysis.LocalGrid().apply { bpm = d(it["bpm"]) } }
+        fun side(o: Any?) = (o as? Map<String, Any?>)?.let { ForkV2Analysis.BeatSide().apply { bpm = d(it["bpm"]) } }
+        fun vocals(o: Any?) = (o as? List<Any?>)?.map {
+            val w = it as Map<String, Any?>
+            ForkV2Analysis.VocalWindow().apply {
+                startSec = d(w["startSec"]); fps = d(w["fps"])
+                curve = (w["curve"] as List<Any?>).map { v -> d(v).toFloat() }.toFloatArray()
+            }
+        }
+        fun ours(o: Map<String, Any?>) = ForkV2Analysis().apply {
+            bpm = d(o["bpm"]); keyName = o["keyName"] as String?; keyConfidence = d(o["keyConfidence"])
+            (o["camelot"] as Map<String, Any?>).let { camelotNum = d(it["num"]).toInt(); camelotLetter = (it["letter"] as String)[0] }
+            tailGrid = grid(o["tailGrid"]); headBeats = side(o["headBeats"]); tailBeats = side(o["tailBeats"])
+            vocals = vocals(o["vocals"]).orEmpty().toMutableList()
+        }
+        val diffs = ArrayList<String>()
+        for (o in list) {
+            val c = o as Map<String, Any?>
+            val name = c["name"] as String
+            val ap = c["apple"] as Map<String, Any?>
+            val cam = ap["camelot"] as Map<String, Any?>?
+            val mapped = ForkAppleAnalysis.Mapped(
+                grid = grid(mapOf("bpm" to ap["bpm"]))!!,
+                tailGrid = grid(ap["tailGrid"]),
+                headBeats = side(ap["headBeats"]),
+                tailBeats = side(ap["tailBeats"]),
+                key = (ap["keyName"] as String?)?.let { ForkAppleAnalysis.Key(it, d(cam!!["num"]).toInt(), (cam["letter"] as String)[0], d(ap["keyConfidence"])) },
+                vocals = vocals(ap["vocals"]),
+            )
+            val expect = c["expect"] as Map<String, Any?>
+            val miss = ForkAppleAnalysis.missing(mapped, d(c["durationSec"]))
+            val wantMiss = expect["missing"] as Map<String, Any?>
+            if (miss.beats != wantMiss["beats"] || miss.vocals != wantMiss["vocals"]) diffs += "$name: missing beats=${miss.beats} vocals=${miss.vocals}"
+            val a = ours((if (c["ours"] == "ours-short") all["mergeOursShort"] else all["mergeOurs"]) as Map<String, Any?>)
+            mapped.applyTo(a)
+            val got = mapOf(
+                "bpm" to a.bpm, "keyName" to a.keyName,
+                "camelot" to (if (a.camelotNum > 0) "${a.camelotNum}${a.camelotLetter}" else null),
+                "keyConfidence" to a.keyConfidence, "tailBeatsBpm" to a.tailBeats?.bpm,
+                "vocal0" to a.vocals.firstOrNull()?.curve?.firstOrNull()?.toDouble(),
+            )
+            for ((k, v) in expect["fields"] as Map<String, Any?>) {
+                val g = got[k]
+                val ok = if (v is Number && g is Double) abs(g - v.toDouble()) < 1e-6 else g == v
+                if (!ok) diffs += "$name: $k = $g, expected $v"
+            }
+        }
+        assertTrue(diffs.isEmpty(), diffs.joinToString("\n"))
+    }
+
     /** Rule 9's live pair as the extension read it (2026-11-28): Vaina Loca F# major, SI NO ES CONTIGO C minor. */
     @Test
     fun theLivePairsKeys() {

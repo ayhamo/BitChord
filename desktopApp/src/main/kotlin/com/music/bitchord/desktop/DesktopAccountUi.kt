@@ -42,7 +42,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.music.bitchord.desktop.forkicons.DesktopIcons
+import com.music.bitchord.desktop.forkicons.DesktopIcons // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
 import com.music.bitchord.ui.icons.BitChordIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -83,7 +83,7 @@ internal fun DesktopAccountButton(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    DesktopIcons.Settings.Account,
+                    DesktopIcons.Settings.Account, // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
                     DesktopStrings["accounts", "Accounts"],
                     tint = Color.White.copy(alpha = 0.85f),
                     modifier = Modifier.size(16.dp),
@@ -186,12 +186,12 @@ internal fun DesktopAccountSelector(
                 item { DesktopSelectorAction(BitChordIcons.Plus, "Add account", onAddAccount) }
                 if (accounts.isNotEmpty()) {
                     item {
-                        DesktopSelectorAction(DesktopIcons.Settings.ManageAccounts, "Manage accounts") {
+                        DesktopSelectorAction(DesktopIcons.Settings.ManageAccounts, "Manage accounts") { // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
                             managing = !managing
                         }
                     }
                 }
-                item { DesktopSelectorAction(DesktopIcons.Settings.General, "Settings", onOpenSettings) }
+                item { DesktopSelectorAction(DesktopIcons.Settings.General, "Settings", onOpenSettings) } // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
                 item { Spacer(Modifier.height(10.dp)) }
             }
         }
@@ -223,7 +223,7 @@ private fun DesktopProfileRow(
             )
         } else {
             Icon(
-                DesktopIcons.Settings.Account,
+                DesktopIcons.Settings.Account, // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
                 null,
                 tint = DesktopSecondary,
                 modifier = Modifier.size(38.dp),
@@ -327,7 +327,7 @@ internal fun DesktopSignInDialog(
                     modifier = Modifier.weight(1f).padding(top = 10.dp),
                 )
                 IconButton(onClick = onDismiss) {
-                    Icon(DesktopIcons.Actions.Close, DesktopStrings["close", "Close"], tint = DesktopSecondary)
+                    Icon(DesktopIcons.Actions.Close, DesktopStrings["close", "Close"], tint = DesktopSecondary) // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
                 }
             }
             Text(
@@ -461,7 +461,7 @@ internal fun DesktopSignInDialog(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
-                                DesktopIcons.Actions.Paste,
+                                DesktopIcons.Actions.Paste, // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
                                 null,
                                 tint = Color.White.copy(alpha = 0.85f),
                                 modifier = Modifier.size(18.dp),

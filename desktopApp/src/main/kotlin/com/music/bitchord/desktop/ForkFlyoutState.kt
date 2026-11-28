@@ -14,7 +14,12 @@ import kotlinx.coroutines.flow.asStateFlow
  * so without a layer its Escape release would reach [DesktopFrame]'s handler and close the player
  * beneath it.
  */
-internal enum class ForkFlyoutLayer(val order: Int) {
+internal enum class ForkFlyoutLayer(val order: Int, val modal: Boolean = true) {
+    /**
+     * The narrow window's sidebar drawer (ForkSidebarWidthPolicy): Escape closes it, below every
+     * other layer, but it is not a modal, so the keyboard shortcuts keep working while it is open.
+     */
+    SIDEBAR_DRAWER(5, modal = false),
     ACCOUNT(10), DIALOG(20), SHORTCUTS(30), QUICK_SEARCH(40), MENU(50),
 }
 
@@ -22,6 +27,8 @@ internal data class ForkFlyoutSnapshot(
     val revision: Long = 0,
     val count: Int = 0,
     val closedRevision: Long = 0,
+    /** Open flyouts on a [ForkFlyoutLayer.modal] layer; ForkShortcuts holds its keys while any is up. */
+    val modalCount: Int = 0,
 )
 
 /**
@@ -107,6 +114,7 @@ internal class ForkFlyoutState {
         mutable.value = ForkFlyoutSnapshot(
             revision = revision,
             count = entries.size,
+            modalCount = entries.count { it.layer.modal },
             closedRevision = if (closed) revision else previous.closedRevision,
         )
     }

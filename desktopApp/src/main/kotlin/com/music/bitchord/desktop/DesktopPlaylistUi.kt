@@ -63,7 +63,7 @@ import com.music.bitchord.data.model.PlaylistPrivacy
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.UserPlaylist
-import com.music.bitchord.desktop.forkicons.DesktopIcons
+import com.music.bitchord.desktop.forkicons.DesktopIcons // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
 import com.music.bitchord.ui.components.contextClick
 import com.music.bitchord.ui.icons.BitChordIcons
 
@@ -186,7 +186,7 @@ private fun NewPlaylistForm(
     ) {
         onBack?.let {
             IconButton(onClick = it) {
-                Icon(DesktopIcons.Navigation.ArrowBack, DesktopStrings["back", "Back"], tint = Color.White)
+                Icon(DesktopIcons.Navigation.ArrowBack, DesktopStrings["back", "Back"], tint = Color.White) // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
             }
         }
         Column(Modifier.weight(1f)) {
@@ -234,7 +234,7 @@ private fun NewPlaylistForm(
                 Modifier.size(28.dp).clip(CircleShape).clickable { name = "" },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(DesktopIcons.Actions.Close, DesktopStrings["clear_name", "Clear name"], tint = DesktopSecondary, modifier = Modifier.size(18.dp))
+                Icon(DesktopIcons.Actions.Close, DesktopStrings["clear_name", "Clear name"], tint = DesktopSecondary, modifier = Modifier.size(18.dp)) // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
             }
         }
     }
@@ -525,7 +525,7 @@ private fun ReorderSongRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            DesktopIcons.Actions.DragHandle,
+            DesktopIcons.Actions.DragHandle, // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
             DesktopStrings["drag_to_reorder", "Drag to reorder"],
             tint = DesktopSecondary,
             modifier = Modifier
@@ -736,7 +736,7 @@ private fun PrivacyPill(icon: ImageVector, label: String, selected: Boolean, onC
 
 private val PlaylistPrivacy.icon: ImageVector
     get() = when (this) {
-        PlaylistPrivacy.PRIVATE -> DesktopIcons.Settings.Lock
-        PlaylistPrivacy.UNLISTED -> DesktopIcons.Actions.Link
-        PlaylistPrivacy.PUBLIC -> DesktopIcons.Settings.Language
+        PlaylistPrivacy.PRIVATE -> DesktopIcons.Settings.Lock // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
+        PlaylistPrivacy.UNLISTED -> DesktopIcons.Actions.Link // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
+        PlaylistPrivacy.PUBLIC -> DesktopIcons.Settings.Language // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
     }

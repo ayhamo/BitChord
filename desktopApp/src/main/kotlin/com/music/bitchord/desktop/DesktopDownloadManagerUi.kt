@@ -31,7 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.music.bitchord.desktop.forkicons.DesktopIcons
+import com.music.bitchord.desktop.forkicons.DesktopIcons // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
 
 /**
  * What the download queue is doing, and the two things that can be done to it.
@@ -145,7 +145,7 @@ private fun DownloadRow(item: DesktopDownloadItem) {
                 }
                 is DesktopDownloadState.Failed -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        DesktopIcons.Status.Error,
+                        DesktopIcons.Status.Error, // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
                         contentDescription = null,
                         tint = DesktopAccent,
                         modifier = Modifier.size(13.dp),
@@ -163,11 +163,11 @@ private fun DownloadRow(item: DesktopDownloadItem) {
         }
         if (item.state is DesktopDownloadState.Failed) {
             IconButton(onClick = { DesktopDownloadQueue.retry(item.song.videoId) }) {
-                Icon(DesktopIcons.Actions.Refresh, DesktopStrings["retry", "Retry"], tint = DesktopSecondary, modifier = Modifier.size(18.dp))
+                Icon(DesktopIcons.Actions.Refresh, DesktopStrings["retry", "Retry"], tint = DesktopSecondary, modifier = Modifier.size(18.dp)) // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
             }
         }
         IconButton(onClick = { DesktopDownloadQueue.cancel(item.song.videoId) }) {
-            Icon(DesktopIcons.Actions.Close, DesktopStrings["cancel", "Cancel"], tint = DesktopSecondary, modifier = Modifier.size(18.dp))
+            Icon(DesktopIcons.Actions.Close, DesktopStrings["cancel", "Cancel"], tint = DesktopSecondary, modifier = Modifier.size(18.dp)) // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
         }
     }
 }

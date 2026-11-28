@@ -31,6 +31,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -253,7 +254,7 @@ internal fun ForkAppleArtistBanner(
     signature: ForkArtistSignature? = null,
 ) {
     val tint = ForkArtistHeader.pageTint(art)
-    BoxWithConstraints(modifier.fillMaxWidth().height(height)) {
+    BoxWithConstraints(modifier.fillMaxWidth().height(height).clipToBounds()) { // clipped: the moving picture draws past the banner otherwise (see ForkRevivedArtistHero)
         val logoMaxWidth = maxWidth * 0.6f
         DesktopArtwork(fallbackUrl, Modifier.matchParentSize(), px = HEADER_ART_PX)
         ForkLoadedImage(art.heroUrl, Modifier.matchParentSize(), ContentScale.Crop)

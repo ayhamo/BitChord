@@ -196,6 +196,7 @@ internal object ForkMixView {
             artworkUrl = song.thumbnailUrl,
             bpm = analysis.bpm,
             key = analysis.key,
+            keyConfidence = analysis.keyConfidence, // editor.md §14 rule 19: the pill's 0.5 floor
             durationMs = durationMs.takeIf { it > 0L } ?: (analysis.duration * 1000).roundToLong(),
             waveStart = from,
             waveEnd = to,

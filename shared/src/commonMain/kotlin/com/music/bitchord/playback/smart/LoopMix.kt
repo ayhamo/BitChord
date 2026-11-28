@@ -177,8 +177,8 @@ object LoopMix {
         // fork: as the web does, no loop on a grid the model is unsure of (ForkAutomix)
         if (ForkAutomix.confidence(out, out.tailBeats) < ForkAutomix.MIN_LOOP_CONFIDENCE) return null.also { why?.append("weak grid on the outgoing song") }
         if (ForkAutomix.confidence(inn, inn.headBeats) < ForkAutomix.MIN_LOOP_CONFIDENCE) return null.also { why?.append("weak grid on the incoming song") }
-        val outEnd = outDuration - 0.5
-        val outFirst = max(earliestOutSec, outDuration - OUT_SEARCH_SEC)
+        val outEnd = outDuration - 0.5 // fork: moved up, constantGrid(out, …, outFirst) reads it
+        val outFirst = max(earliestOutSec, outDuration - OUT_SEARCH_SEC) // fork: moved up with outEnd
         val outGrid = constantGrid(out, out.tailBeats, outFirst) ?: return null.also { why?.append("no grid on the outgoing song") } // fork: each side's own grid
         val inGrid = constantGrid(inn, inn.headBeats, 0.0) ?: return null.also { why?.append("no grid on the incoming song") } // fork: each side's own grid
         val outCount = Rejections()

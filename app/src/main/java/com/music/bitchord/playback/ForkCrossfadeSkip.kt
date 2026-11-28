@@ -148,6 +148,8 @@ internal class ForkCrossfadeSkip(
         // play on under the new title, then cut to silence. Its own way to skip wins (a server's song doesn't use it).
         if (DirectSourceGate.isActive() && toIndex in 0 until out.mediaItemCount && !com.music.bitchord.data.navidrome.NavidromeSettings.isNavidromeId(out.getMediaItemAt(toIndex).mediaId)) return false
         if (toIndex !in 0 until out.mediaItemCount) return false
+        // playback.md rule 6: the same song twice in a row is never blended into itself (one song on repeat all is the index check above).
+        if (com.music.bitchord.playback.smart.automixv2.ForkMixQueueRules.sameSong(out.currentMediaItem?.mediaId, out.getMediaItemAt(toIndex).mediaId)) return false
         // With Automix on, a skip blends too (there is no time to analyse it, so a plain fade of the
         // slider's length, or Automix's own fallback with the slider off); songs running out are
         // still Automix's, planned at the end as before.

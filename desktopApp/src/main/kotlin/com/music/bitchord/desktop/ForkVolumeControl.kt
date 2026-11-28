@@ -1,24 +1,9 @@
 package com.music.bitchord.desktop
 
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Icon
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.onPointerEvent
-import androidx.compose.ui.unit.dp
-import com.music.bitchord.desktop.forkicons.DesktopIcons
 import kotlin.math.roundToInt
 
 /**
- * Fork: the top bar's volume, as upstream's web player has it (`shell/VolumeControl.tsx`,
+ * Fork: the player's volume rules, as upstream's web player has it (`shell/VolumeControl.tsx`,
  * `shell/wheelVolume.ts`). The speaker mutes and, pressed again, puts back the level it muted
  * from; its glyph shows muted, low or loud. The mouse wheel over the speaker or the slider moves
  * the level 5% a notch (up is louder).
@@ -26,6 +11,9 @@ import kotlin.math.roundToInt
  * Muted is volume 0 rather than a separate flag, so the level the app already persists, the
  * player's flyout and the media keys all agree; the level to come back to is kept as
  * `fork_volume_before_mute`, so a window closed while muted unmutes to it next time.
+ *
+ * The capsule's speaker and wheel (ForkMiniPlayer's `ForkCapsuleTools`) use these. The old strip's
+ * `ForkVolumeControl` composable went with `DesktopTopBar`, which nothing drew any more.
  */
 internal object ForkVolume {
 
@@ -75,45 +63,5 @@ internal object ForkVolume {
         val result = toggle(volume, stored)
         result.before?.let { persistence.saveString(KEY_BEFORE_MUTE, it.toString()) }
         return result.next
-    }
-}
-
-/** The speaker and the slider, in place of the plain icon beside `DesktopThinSlider`. */
-@OptIn(ExperimentalComposeUiApi::class)
-@Composable
-internal fun ForkVolumeControl(volume: Float, onVolumeChange: (Float) -> Unit) {
-    val level by rememberUpdatedState(volume)
-    val change by rememberUpdatedState(onVolumeChange)
-    Row(
-        Modifier.onPointerEvent(PointerEventType.Scroll) { event ->
-            val delta = event.changes.firstOrNull()?.scrollDelta?.y ?: return@onPointerEvent
-            val next = ForkVolume.afterWheel(level, delta)
-            if (next == level) return@onPointerEvent
-            event.changes.forEach { it.consume() }
-            change(next)
-        },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val glyph = ForkVolume.glyph(volume)
-        DesktopToolbarButton(onClick = { change(ForkVolume.press(level)) }, size = 28.dp) {
-            Icon(
-                when (glyph) {
-                    ForkVolume.Glyph.MUTED -> DesktopIcons.Audio.VolumeOff
-                    ForkVolume.Glyph.LOW -> DesktopIcons.Audio.VolumeDown
-                    ForkVolume.Glyph.HIGH -> DesktopIcons.Audio.VolumeUp
-                },
-                if (glyph == ForkVolume.Glyph.MUTED) DesktopStrings["unmute", "Unmute"] else DesktopStrings["mute", "Mute"],
-                tint = DesktopSecondary,
-                modifier = Modifier.size(17.dp),
-            )
-        }
-        Spacer(Modifier.width(2.dp))
-        DesktopThinSlider(
-            value = volume,
-            onValueChange = onVolumeChange,
-            idleHeight = 4.dp,
-            activeHeight = 8.dp,
-            modifier = Modifier.width(78.dp),
-        )
     }
 }

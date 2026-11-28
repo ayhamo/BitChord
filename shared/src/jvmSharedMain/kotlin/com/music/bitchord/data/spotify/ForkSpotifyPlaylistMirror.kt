@@ -2,8 +2,10 @@ package com.music.bitchord.data.spotify
 
 import com.music.bitchord.data.model.Song
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -29,6 +31,12 @@ interface ForkSpotifyYtHands {
     suspend fun like(videoId: String)
     /** `search(query, SearchFilter.SONGS)`, the songs of it. */
     suspend fun searchSongs(query: String): List<Song>
+
+    /**
+     * Which YouTube Music account and channel the writes above act as (`Innertube.forkAccountKey()`), so the likes' and
+     * playlists' state is never applied to another one; null when it can't be told (then nothing is checked, as before).
+     */
+    suspend fun accountKey(): String? = null
 }
 
 /** One mirrored Spotify playlist: its YouTube Music copy and what was last written there. */
@@ -101,7 +109,14 @@ class ForkSpotifyPlaylistMirror(
     suspend fun refreshAll(userId: String, now: Long) = lock.withLock {
         val all = listPlaylists()
         val (yours, others) = all.partition { isYours(it, userId) }
-        val old = state().entries
+        val start = state()
+        val old = start.entries
+        // What is on disk while this runs (audit 2026-11-28 #3): each playlist read, and each copy made, is saved as it
+        // happens, so a stopped worker, a closed PC app or a 429 halfway keeps what was done (above all the new copies'
+        // ids: lost, the next run would make every copy again on the account). Playlists not reached yet keep their
+        // old entries, and [ForkSpotifyMirrorState.listedAt] stays old until the run ends, so the next run is a full one.
+        var saved = start
+        val keep: (String, ForkSpotifyMirrorEntry) -> Unit = { id, e -> saved = saved.copy(entries = saved.entries + (id to e)); save(saved) }
         val refused = ArrayList<ForkSpotifyWebPlaylist>()
         val lists = LinkedHashMap<String, ForkSpotifyMirrorEntry>()
         for (p in yours) {
@@ -123,9 +138,10 @@ class ForkSpotifyPlaylistMirror(
             lists[p.id] = (before ?: ForkSpotifyMirrorEntry(p.id, p.name)).copy(
                 name = p.name, snapshot = p.snapshot, trackKeys = items.map(ForkSpotifyKeys::key), readAt = now,
             )
+            keep(p.id, lists.getValue(p.id))
         }
         cache.matchPending(lists.values.flatMap { it.trackKeys }, AT_ONCE, ForkSpotifyMatchCache.GAP_MS)
-        val applied = apply(lists, verify = true)
+        val applied = apply(lists, verify = true, keep)
         save(ForkSpotifyMirrorState(applied, others + refused.filter { it.id !in applied }, now))
     }
 
@@ -134,7 +150,8 @@ class ForkSpotifyPlaylistMirror(
         val s = state()
         if (s.entries.isEmpty()) return@withLock
         if (matchBudget > 0) cache.matchPending(s.entries.values.filter { !it.deleted }.flatMap { it.trackKeys }, matchBudget, ForkSpotifyMatchCache.GAP_MS)
-        save(s.copy(entries = apply(s.entries, verify = false)))
+        var saved = s
+        save(s.copy(entries = apply(s.entries, verify = false) { id, e -> saved = saved.copy(entries = saved.entries + (id to e)); save(saved) }))
     }
 
     private suspend fun listPlaylists(): List<ForkSpotifyWebPlaylist> {
@@ -168,14 +185,21 @@ class ForkSpotifyPlaylistMirror(
      * The copies made or brought up to date. [verify]: read every copy (does it still exist, does it hold what was
      * written); otherwise only copies whose matched songs or name changed are touched.
      */
-    private suspend fun apply(lists: Map<String, ForkSpotifyMirrorEntry>, verify: Boolean): Map<String, ForkSpotifyMirrorEntry> {
+    private suspend fun apply(
+        lists: Map<String, ForkSpotifyMirrorEntry>,
+        verify: Boolean,
+        /** Saves one entry at once (a new copy's id, a copy about to be emptied). */
+        keep: (String, ForkSpotifyMirrorEntry) -> Unit,
+    ): Map<String, ForkSpotifyMirrorEntry> {
         val matched = cache.matched(lists.values.flatMap { it.trackKeys })
         val out = LinkedHashMap<String, ForkSpotifyMirrorEntry>()
         for ((id, l) in lists) {
             out[id] = if (l.deleted) l else try {
-                applyOne(l, songsOf(l.trackKeys, matched), verify)
+                applyOne(l, songsOf(l.trackKeys, matched), verify) { keep(id, it) }
             } catch (c: CancellationException) {
                 throw c
+            } catch (e: Unsure) {
+                e.entry.copy(lastError = "${e.cause!!.javaClass.simpleName}: ${e.cause!!.message}")
             } catch (e: Exception) {
                 l.copy(lastError = "${e.javaClass.simpleName}: ${e.message}")
             }
@@ -183,19 +207,45 @@ class ForkSpotifyPlaylistMirror(
         return out
     }
 
-    private suspend fun applyOne(l: ForkSpotifyMirrorEntry, target: List<String>, verify: Boolean): ForkSpotifyMirrorEntry {
-        val yt = l.ytPlaylistId ?: return l.copy(ytPlaylistId = hands.createPlaylist(l.name, target), ytName = l.name, written = target, lastError = null)
+    /** A write to the copy failed after it was read; [entry] says what the copy is known to hold now. */
+    private class Unsure(val entry: ForkSpotifyMirrorEntry, cause: Exception) : Exception(cause)
+
+    private suspend fun applyOne(
+        l: ForkSpotifyMirrorEntry,
+        target: List<String>,
+        verify: Boolean,
+        keep: (ForkSpotifyMirrorEntry) -> Unit,
+    ): ForkSpotifyMirrorEntry {
+        val yt = l.ytPlaylistId ?: return withContext(NonCancellable) {
+            // Made and saved as one step (audit 2026-11-28 #3): a copy made but not noted would be made again next run.
+            l.copy(ytPlaylistId = hands.createPlaylist(l.name, target), ytName = l.name, written = target, lastError = null).also(keep)
+        }
         if (!verify && target == l.written && l.name == l.ytName) return l
         // The listener deleted the copy on YouTube Music: left deleted.
         val entries = hands.playlistEntries(yt) ?: return l.copy(deleted = true, lastError = null)
         val current = entries.map { it.videoId }
         if (current != target) {
             if (current.size < target.size && current == target.take(current.size)) {
-                hands.addToPlaylist(yt, target.drop(current.size))
+                try {
+                    hands.addToPlaylist(yt, target.drop(current.size))
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    throw Unsure(l.copy(written = current), e)
+                }
             } else {
+                // Noted as empty before the copy is emptied (audit 2026-11-28 #12): when the add after the remove fails
+                // (or the run stops between them) the copy is empty, and a `written` still holding the old songs would
+                // make every [reapply] return early (target == written) until the next daily check.
+                val emptied = l.copy(written = emptyList())
                 val pairs = entries.mapNotNull { s -> s.setVideoId?.let { it to s.videoId } }
-                if (pairs.isNotEmpty()) hands.removeFromPlaylist(yt, pairs)
-                if (target.isNotEmpty()) hands.addToPlaylist(yt, target)
+                if (pairs.isNotEmpty()) keep(emptied)
+                try {
+                    if (pairs.isNotEmpty()) hands.removeFromPlaylist(yt, pairs)
+                    if (target.isNotEmpty()) hands.addToPlaylist(yt, target)
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    throw Unsure(emptied, e)
+                }
             }
         }
         if (l.name != l.ytName) hands.renamePlaylist(yt, l.name)

@@ -47,6 +47,9 @@ internal object ForkDesktopAppleAnalysis {
             override fun refusal(): String? =
                 if (DesktopListenTogether.state.value.controlsLocked) "the party's host holds the queue" else null
 
+            // best-mix.md rule 1 (audit 2026-11-28): the engine mid-mix, as the queue chips wait for it
+            override fun mixPlaying(): Boolean = ForkQueueChipsDesktop.blending?.invoke() == true
+
             override fun snapshot(): Pair<Song, List<Song>>? {
                 val q = queue()
                 val now = q.current ?: return null

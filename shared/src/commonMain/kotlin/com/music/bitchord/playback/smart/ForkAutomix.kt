@@ -35,6 +35,20 @@ object ForkAutomix {
         return copy(bpm = side.bpm, beatInterval = 60 / side.bpm, beatConfidence = side.confidence)
     }
 
+    /**
+     * Whether BitChord's own planner (Classic: [planTransition]'s body, `trustedKey`) may use [analysis]'s
+     * key: never. Commit aca23841 (2026-11-28) made the native analyser save key confidence as r, the
+     * winning key table's correlation (0.74-0.88 in practice, `fork_key_strength.h`), where it had saved
+     * the x4 score gap (0.001-0.035). Classic's 0.25 floor never passed on the gap, so on real songs it
+     * planned without a key; on r it passed on nearly every song, and the native key (often wrong) then
+     * switched on Classic's key clash, `isUnmixablePair`, the 16-beat blend for a key distance over 4 and
+     * `phraseSwitch`. The owner chose "keep Classic as before" (2026-11-28): Classic plans as it did on the
+     * gap, with no key. Our own readers keep r: Automix v2 (`ForkV2Planner`'s 0.5 floor), Best Mix
+     * (`ForkBestMix.fromOurs`, 0.5) and the editor's key pill read `keyConfidence` directly, not this.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun classicTrustsKey(analysis: TrackAnalysis): Boolean = false
+
     /** How sure the grid on [side] of [analysis] is: that side's own, or the analysis's one figure without it. */
     fun confidence(analysis: TrackAnalysis, side: BeatSide?): Double =
         side?.confidence?.takeIf { it.isFinite() } ?: analysis.beatConfidence

@@ -146,38 +146,57 @@ class ForkSpotifyLikes(
     suspend fun sync(now: Long): ForkSpotifyLikesState = lock.withLock {
         val spotify = spotifyLikes()
         val here = hereLikes()
-        var state = state()
-        val plan = ForkSpotifyLikesPlan.plan(spotify, here, state)
+        val start = state()
+        val plan = ForkSpotifyLikesPlan.plan(spotify, here, start)
 
-        // Spotify -> here: lined up for matching, liked once matched (some matched now).
+        // Spotify -> here: lined up for matching, liked once matched (some matched now). A waiting like no longer in
+        // Spotify's Liked Songs is dropped, so a song unliked there before its match arrived is never liked here days
+        // later (audit 2026-11-28 #10). Only a full read can tell; [placeMatched] between them can't.
         cache.remember(plan.toLikeHere)
-        val waiting = state.waitingHere + plan.toLikeHere.associate { it.uri to ForkSpotifyKeys.key(it) }
+        val spotifyUris = spotify.map { it.track.uri }.toSet()
+        val waiting = start.waitingHere.filterKeys { it in spotifyUris } + plan.toLikeHere.associate { it.uri to ForkSpotifyKeys.key(it) }
         cache.matchPending(waiting.values, AT_ONCE, GAP_MS)
         val placed = likeMatched(waiting, here.map { it.videoId }.toSet())
+        // Saved now (audit 2026-11-28 #11): a 429 or a failed save further on would otherwise lose the stamps of the
+        // songs just liked here, and the next run would take them for the listener's own new likes and save them to
+        // Spotify (perhaps as another version).
+        var state = start.copy(
+            waitingHere = placed.stillWaiting, links = start.links + placed.links, likedHere = start.likedHere + placed.liked.size,
+            seenHere = start.seenHere + placed.liked.associateWith { ForkSpotifyLikesPlan.OURS },
+        )
+        save(state)
 
         // Here -> Spotify: a few searches a run; sure ones saved.
-        val links = (state.links + placed.links).toMutableMap()
+        val links = state.links.toMutableMap()
         val found = ArrayList<String>()
         val searched = HashSet<String>()
         val notFound = state.notOnSpotify.toMutableSet()
         for (p in plan.toLikeOnSpotify.take(SEARCHES_PER_RUN)) {
-            searched += p.videoId
             val q = "${ForkSpotifyKeys.core(p.title)} artist:${ForkSpotifyKeys.mainArtist(p.artist)}"
             val hits = try {
                 ForkSpotifyWebApiParse.searchTracks(api.get("/search", mapOf("q" to q, "type" to "track", "limit" to "5")))
             } catch (e: ForkSpotifyError) {
                 if (e is ForkSpotifyError.RateLimited || e is ForkSpotifyError.Revoked || e is ForkSpotifyError.NotConnected) throw e
-                emptyList()
+                // Not searched (a 5xx or 403 is no answer): left unseen for the next run, never noted as "not on
+                // Spotify" (audit 2026-11-28 #5).
+                continue
             }
+            searched += p.videoId
             val r = ForkSpotifyJudge.judge(ForkSpotifyTrackToMatch(p.title, p.artist, durationMs = p.durationMs), ForkSpotifyJudge.asSongs(hits))
             val uri = r.song?.videoId?.takeIf { r.status == ForkSpotifyMatchStatus.SURE }
             if (uri == null) notFound += p.videoId else { found += uri; links[p.videoId] = uri; notFound -= p.videoId }
         }
-        for (batch in found.distinct().chunked(SAVE_BATCH)) api.put("/me/library", mapOf("uris" to batch.joinToString(",")))
+        // Each saved batch's links are kept at once: the song is then known to be on Spotify even if a later batch fails.
+        val byUri = links.entries.groupBy({ it.value }, { it.key })
+        for (batch in found.distinct().chunked(SAVE_BATCH)) {
+            api.put("/me/library", mapOf("uris" to batch.joinToString(",")))
+            state = state.copy(links = state.links + batch.flatMap { uri -> byUri[uri].orEmpty().map { it to uri } })
+            save(state)
+        }
         val unprocessed = plan.toLikeOnSpotify.map { it.videoId }.toSet() - searched
-        state = ForkSpotifyLikesPlan.after(state, spotify, here, placed.liked, found, unprocessed, now).copy(
+        state = ForkSpotifyLikesPlan.after(start, spotify, here, placed.liked, found, unprocessed, now).copy(
             waitingHere = placed.stillWaiting, links = links, notOnSpotify = notFound,
-            likedHere = state.likedHere + placed.liked.size, likedOnSpotify = state.likedOnSpotify + found.distinct().size,
+            likedHere = start.likedHere + placed.liked.size, likedOnSpotify = start.likedOnSpotify + found.distinct().size,
         )
         save(state)
         state

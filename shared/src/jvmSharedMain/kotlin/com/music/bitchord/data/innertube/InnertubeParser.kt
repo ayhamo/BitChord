@@ -484,6 +484,7 @@ object InnertubeParser {
         return button2.o("subscriberCountWithSubscribeText").firstRunText()
             ?: button1.o("longSubscriberCountText").firstRunText()
             ?: button1.o("shortSubscriberCountText").firstRunText()
+            ?: if (ForkArtistStats.plainSubscriberCount) button1.o("subscriberCountWithSubscribeText").firstRunText() ?: button1.o("subscriberCountText").firstRunText() else null // fork: today's header has only these (ForkArtistStats); PC only
     }
 
     /** "3.4M monthly listeners", off the same header as [subscriberCount]. */

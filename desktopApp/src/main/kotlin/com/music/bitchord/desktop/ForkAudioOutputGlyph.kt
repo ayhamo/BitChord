@@ -1,12 +1,8 @@
 package com.music.bitchord.desktop
 
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -93,14 +89,3 @@ internal fun forkOutputGlyphIcon(kind: ForkAudioOutputGlyphKind): ImageVector = 
     ForkAudioOutputGlyphKind.TV -> DesktopIcons.Audio.Tv
 }
 
-/** The player bar's output glyph, AirPlay at [airPlaySize] and the others sized to match it (never over [max]). */
-@Composable
-internal fun ForkAudioOutputGlyphIcon(tint: Color, airPlaySize: Dp = 19.dp, max: Dp = 32.dp) {
-    val kind = rememberForkAudioOutputGlyphKind()
-    Icon(
-        forkOutputGlyphIcon(kind),
-        DesktopStrings["audio_output", "Audio output"],
-        tint = tint,
-        modifier = Modifier.size(kind.sizeForAirPlay(airPlaySize).coerceAtMost(max)),
-    )
-}

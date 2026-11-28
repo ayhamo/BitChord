@@ -29,6 +29,15 @@ class ForkSidebarWidthPolicyTest {
         assertFalse(ForkSidebarWidthPolicy.isDrawerVisible(1200f, true))
     }
 
+    /** Fork (audit area 1, item 6): no chevron on a list the Search page holds open, so no second sidebar. */
+    @Test
+    fun `the search page's held-open list offers no chevron`() {
+        assertFalse(ForkSidebarWidthPolicy.showsCollapseChevron(rail = true, onSearchPage = true, inDrawer = false))
+        assertTrue(ForkSidebarWidthPolicy.showsCollapseChevron(rail = false, onSearchPage = true, inDrawer = false))
+        assertTrue(ForkSidebarWidthPolicy.showsCollapseChevron(rail = true, onSearchPage = false, inDrawer = false))
+        assertTrue(ForkSidebarWidthPolicy.showsCollapseChevron(rail = false, onSearchPage = true, inDrawer = true))
+    }
+
     /** Fork: the rail's expand control opens the drawer when narrow and never writes the saved choice. */
     @Test
     fun `the narrow toggle opens the drawer and keeps the saved choice`() {

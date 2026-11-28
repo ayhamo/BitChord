@@ -160,7 +160,7 @@ object SpotifyCanvas {
             return null
         }
         val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
-        val items = root?.get("data")?.jsonObject
+        val items = root?.get("data")?.jsonObject // fork: was firstItem; the hits are read through ForkSpotifyMatch first
             ?.get("searchV2")?.jsonObject
             ?.get("tracksV2")?.jsonObject
             ?.get("items")?.jsonArray
@@ -174,7 +174,7 @@ object SpotifyCanvas {
             com.music.bitchord.fork.ForkSpotifyMatch.noteNamedMiss(title, artist)
             return null
         }
-        val firstItem = items
+        val firstItem = items // fork: the old name for the rest of upstream's code
             ?.firstOrNull()
             ?.jsonObject?.get("item")?.jsonObject
             ?.get("data")?.jsonObject

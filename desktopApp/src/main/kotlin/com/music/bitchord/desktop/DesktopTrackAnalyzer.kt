@@ -307,14 +307,14 @@ internal class DesktopTrackAnalyzer(
             // An abort leaves a window missing, which would be published as one the models found
             // nothing in: a result put together out of a half-finished pass is worse than none.
             if (cancelled()) return null
-            region(stream, from, to, features, forkVocals = forkApple == null)?.let(regions::add) // fork: no vocal model when Apple's mask is used
+            region(stream, from, to, features, forkVocals = forkApple?.vocalWindows == null)?.let(regions::add) // fork: no vocal model when Apple's mask is used (it runs when Apple has none, 5.8)
         }
         if (cancelled()) return null
 
         // fork: Beat This! over one 59 s span at each end, as the phone's analyser (ForkBeatSpans); was the vocal windows' beats seamed
         val (headSpan, tailSpan) = com.music.bitchord.playback.smart.ForkBeatSpans.spans(durationSeconds)
-        val headSide = if (forkApple != null) forkApple.headSide else forkBeatSpan(stream, headSpan) // fork: Apple's beat track when its analysis is used
-        val tailSide = if (forkApple != null) forkApple.tailSide else if (tailSpan == null) headSide else forkBeatSpan(stream, tailSpan) // fork: Apple's
+        val headSide = forkApple?.headSide ?: forkBeatSpan(stream, headSpan) // fork: Apple's beat track when its analysis is used (the model when Apple has none, 5.8)
+        val tailSide = forkApple?.tailSide ?: if (tailSpan == null) headSide else forkBeatSpan(stream, tailSpan) // fork: Apple's
         if (cancelled()) return null
         val head = headSide?.let(ForkAnalysisWindows::grid)
         val tail = tailSide?.let(ForkAnalysisWindows::grid)

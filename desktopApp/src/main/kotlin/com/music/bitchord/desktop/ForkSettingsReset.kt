@@ -82,12 +82,24 @@ internal object ForkSettingsReset {
         // ours: this machine's, not configuration (ForkBackup.PC_DEVICE)
         ForkWelcome.KEY, "presence_install_id", "device_id", "playlist_sync_last_complete_check",
         "discord_username", "lastfm_username",
+        // ours: where the owner put yt-dlp (ForkYtDlp); a path, not a preference to put back
+        "fork_ytdlp_path",
     )
 
     private val PRESERVED_PREFIXES = listOf(
         "google_cookie_", "first_run_install_v2_", // Revived
         "fork_spotify_web_", // the Spotify Web API app and its sign-in (ForkSpotifyWebStore)
+        // The sources and addons set up by hand, which the dialog promises to keep (audit 2026-11-28):
+        // each source's on/off (`source_<id>_enabled`, DesktopPersistence.sourceEnabled), an addon's
+        // user agent (ForkDesktopAddonUserAgent) and its quality pick and options (ForkAddonQuality).
+        "source_", "fork_addon_",
     )
+
+    /**
+     * Settings whose names match [SECRET_PARTS] but hold no login: reset like any other switch.
+     * "Show Listen Together button" is a toolbar switch; the Listen Together name and server stay.
+     */
+    private val RESET_DESPITE_NAME = setOf("show_listen_together_button")
 
     /** A key naming one of these is a login or a key: never reset ([ForkBackup]'s PC_SECRET_PARTS). */
     private val SECRET_PARTS = listOf(
@@ -97,12 +109,21 @@ internal object ForkSettingsReset {
 
     /**
      * The switches of the fork's node that "Reset settings" puts back to their defaults. Everything
-     * else there (the Navidrome login, offline copies, canvas source state) is left.
+     * else there (the canvas settings' own store, ForkDesktopCanvasSources, whose keys are not a
+     * fixed list) is left.
+     *
+     * Kept a list of what to reset rather than of what to keep: that node is shared with stores
+     * whose keys are open-ended, so a keep-list would wipe whatever a new store adds. The Revived
+     * switches the 2026-11-28 audit found missing are named through their owners' constants, so a
+     * rename cannot leave them out again; a new switch in this node must be added here.
      */
     internal val FORK_NODE_SETTINGS = setOf(
         "youtube_history", "backdrop_videos", "animated_covers", "music_video_canvas",
         "report_plays", "home_shelves", "clip_cache_mb", "preload_songs", "offline_mode",
         "wide_player_layout", ForkAppIconSettings.KEY,
+        ForkExploreCardsSetting.KEY_OLD_CARDS, ForkRevivedArtist.KEY, ForkWindowButtons.KEY,
+        ForkPlayerPlacement.KEY_OLD_TOP,
+        ForkPipSettings.KEY_ON_CLOSE, ForkPipSettings.KEY_LYRICS, ForkPipSettings.KEY_PINNED, ForkPipSettings.KEY_BOUNDS,
     )
 
     private val CHUNK = Regex("""^(.*)\.\d+$""")
@@ -110,6 +131,7 @@ internal object ForkSettingsReset {
     internal fun isPreservedUserDataKey(rawKey: String): Boolean {
         if (rawKey == PENDING_KEY) return false
         val key = CHUNK.matchEntire(rawKey)?.groupValues?.get(1) ?: rawKey
+        if (key in RESET_DESPITE_NAME) return false
         if (key in PRESERVED_KEYS) return true
         if (PRESERVED_PREFIXES.any { rawKey.startsWith(it) }) return true
         val lower = key.lowercase(Locale.ROOT)
@@ -151,15 +173,77 @@ internal object ForkSettingsReset {
 
     private fun clearCaches() {
         val freed = DesktopMediaCache.clear()
+        val folders = clearCacheFolders(DesktopMediaCache.directory)
         DesktopArtworkCache.clear()
-        DesktopTrackLog.log("reset: media cache cleared (${freed / 1024 / 1024} MB)")
+        DesktopTrackLog.log("reset: media cache cleared (${(freed + folders) / 1024 / 1024} MB)")
+    }
+
+    /**
+     * The media cache's own subfolders. [DesktopMediaCache.clear] takes only the files directly in
+     * the folder, so "Reset all app data" left these behind (audit 2026-11-28): the audio windows
+     * kept from YouTube and the Cached songs index (ForkAudioRangeCache, ForkCachedSongs), the
+     * server songs read ahead (ForkPreload, not the "Available offline" copies, which live in the
+     * data folder: ForkOffline), the server's lyrics (NavidromeLyrics), the canvas lookups, choices,
+     * best parts and loops (ForkDesktopCanvasSources) and Home's saved first page (ForkDesktopHomeCache).
+     *
+     * Emptied by name here rather than through each owner's clear(): the reset runs first thing in
+     * `main`, before any of those owners is installed, so none of them holds a file open yet and
+     * calling them would start them up early. Only these named folders, never a link out of the
+     * cache: a folder that is a symbolic link is skipped and links inside are not followed.
+     */
+    internal val CACHE_FOLDERS = listOf(
+        "audio_ranges", "navidrome_preload", "navidrome_lyrics", "fork_canvas", ForkDesktopHomeCache.FOLDER,
+    )
+
+    /** Deletes every file under [CACHE_FOLDERS] in [cacheRoot] (the folders stay); the bytes freed. */
+    internal fun clearCacheFolders(cacheRoot: Path): Long {
+        var freed = 0L
+        for (name in CACHE_FOLDERS) {
+            val folder = cacheRoot.resolve(name)
+            if (!Files.isDirectory(folder, java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue
+            runCatching {
+                Files.walkFileTree(folder, object : java.nio.file.SimpleFileVisitor<Path>() {
+                    override fun visitFile(file: Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
+                        val size = if (attrs.isRegularFile) attrs.size() else 0L
+                        if (runCatching { Files.deleteIfExists(file) }.getOrDefault(false)) freed += size
+                        return java.nio.file.FileVisitResult.CONTINUE
+                    }
+
+                    override fun visitFileFailed(file: Path, exc: java.io.IOException) = java.nio.file.FileVisitResult.CONTINUE
+
+                    override fun postVisitDirectory(dir: Path, exc: java.io.IOException?): java.nio.file.FileVisitResult {
+                        if (dir != folder) runCatching { Files.deleteIfExists(dir) }
+                        return java.nio.file.FileVisitResult.CONTINUE
+                    }
+                })
+            }.onFailure { DesktopTrackLog.log("reset: $name not cleared: ${it.javaClass.simpleName}") }
+        }
+        return freed
     }
 
     // ---- Asked for now, done at the next start --------------------------------------------------
 
+    /**
+     * Whether Settings offers the resets: only in the portable app. On a plain run the preferences
+     * nodes ([MAIN_NODE], [FORK_TREE], ...) are the Windows user's Java preferences and the media
+     * cache is `~/.cache/bitchord`, both shared with any other BitChord desktop build this user runs
+     * (upstream's, Revived), so a reset here would wipe theirs too (audit 2026-11-28).
+     */
+    internal fun offered(portableDataDir: Path?): Boolean = portableDataDir != null
+
     /** Leaves [mode] for [applyPending]; the caller then restarts. */
     internal fun schedule(mode: ForkResetMode, main: Preferences = node(MAIN_NODE)) {
         main.put(PENDING_KEY, mode.name)
+        main.flush()
+    }
+
+    /**
+     * Calls off a reset [schedule] left. For the dialog's Cancel after a restart that could not be
+     * started: the request was already saved, and without this it still ran at the next start
+     * although the listener had cancelled (audit 2026-11-28).
+     */
+    internal fun unschedule(main: Preferences = node(MAIN_NODE)) {
+        main.remove(PENDING_KEY)
         main.flush()
     }
 
@@ -233,31 +317,47 @@ internal object ForkSettingsReset {
      * Starts a new BitChord and quits this one the tray's way (engine stopped first, then exit).
      * The single-instance claim is let go first: otherwise the new start finds this window still
      * answering, shows it and ends itself. It then waits for this process's lock, so it reads the
-     * settings only after this one has written its last. Returns a message when nothing could be
-     * started; the reset then happens at the listener's next start.
+     * settings only after this one has written its last, for up to [ForkSingleInstance.RESTART_WAIT_MS]
+     * ([ForkSingleInstance.RESTART_ENV] tells it it is this restart) rather than a plain start's 8 s,
+     * which a slow shutdown could pass, leaving nothing running.
+     *
+     * Returns a message when nothing could be started; the reset then stays saved for the
+     * listener's next start, and the claim is taken back ([ForkSingleInstance.resume]) so starting
+     * BitChord.exe meanwhile still brings this window up instead of waiting and exiting.
      */
     fun relaunch(): String? {
-        val command = relaunchCommand()
-            ?: return "BitChord could not restart itself. Close it and start it again to finish the reset."
+        val command = relaunchCommand() ?: return relaunchFailed(null)
         return runCatching {
             ForkSingleInstance.release()
             // Input stays a pipe, closed at once: Redirect.DISCARD is for output only.
             ProcessBuilder(command)
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .also { it.environment()[ForkSingleInstance.RESTART_ENV] = "1" }
                 .start()
                 .outputStream.close()
             DesktopTrackLog.log("reset: restarting")
             javax.swing.SwingUtilities.invokeLater { DesktopTrayMenu.forkQuit() }
         }.exceptionOrNull()?.let { error ->
-            "BitChord could not restart itself (${error.message ?: error.javaClass.simpleName}). Close it and start it again to finish the reset."
+            ForkSingleInstance.resume()
+            relaunchFailed(error.message ?: error.javaClass.simpleName)
         }
     }
+
+    /** What the dialog says when the restart could not be started: the reset is saved, and how to call it off. */
+    internal fun relaunchFailed(reason: String?): String =
+        "BitChord could not restart itself" + (reason?.let { " ($it)" } ?: "") + ". " +
+            "The reset is saved and will run the next time BitChord starts: close it and start it again, " +
+            "or press Cancel reset to call it off."
 }
 
-/** Advanced options: Revived's two reset rows, each behind its confirmation. */
+/**
+ * Advanced options: Revived's two reset rows, each behind its confirmation. Only in the portable app
+ * ([ForkSettingsReset.offered]): elsewhere the settings and cache are shared with other BitChord builds.
+ */
 @Composable
 internal fun ForkResetRows() {
+    if (!ForkSettingsReset.offered(ForkPortable.dataDir)) return
     var pending by remember { mutableStateOf<ForkResetMode?>(null) }
     SettingsRow(
         DesktopIcons.Actions.Refresh,
@@ -275,11 +375,15 @@ internal fun ForkResetRows() {
 /**
  * Revived's `DesktopResetConfirmationDialog` in our dialog frame. Nothing is changed until the
  * destructive button is pressed: a click outside, Escape or Cancel leaves everything as it was.
+ * Once pressed the reset is saved ([scheduled]); if the restart then fails, Cancel becomes
+ * "Cancel reset" and calls it off ([ForkSettingsReset.unschedule]), and the error says it is still
+ * saved otherwise.
  */
 @Composable
 private fun ForkResetConfirmationDialog(mode: ForkResetMode, onDismiss: () -> Unit) {
     var resetting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var scheduled by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val title = when (mode) {
         ForkResetMode.SETTINGS_ONLY -> "Reset settings?"
@@ -315,26 +419,48 @@ private fun ForkResetConfirmationDialog(mode: ForkResetMode, onDismiss: () -> Un
                 Spacer(Modifier.height(10.dp))
                 ForkDialogButtons(
                     busy = resetting,
-                    confirmLabel = when (mode) {
-                        ForkResetMode.SETTINGS_ONLY -> if (resetting) "Restarting…" else "Reset & Restart"
-                        ForkResetMode.ALL_DATA -> if (resetting) "Restarting…" else "Reset All & Restart"
+                    confirmLabel = when {
+                        resetting -> "Restarting…"
+                        scheduled -> "Try again"
+                        mode == ForkResetMode.SETTINGS_ONLY -> "Reset & Restart"
+                        else -> "Reset All & Restart"
                     },
+                    dismissLabel = if (scheduled) "Cancel reset" else DesktopStrings["cancel", "Cancel"],
                     onConfirm = {
                         resetting = true
                         error = null
                         scope.launch {
-                            val failure = withContext(Dispatchers.IO) {
+                            val notSaved = if (scheduled) null else withContext(Dispatchers.IO) {
                                 runCatching { ForkSettingsReset.schedule(mode) }.exceptionOrNull()?.let {
                                     "The reset could not be saved (${it.message ?: it.javaClass.simpleName}). Nothing was changed."
-                                } ?: ForkSettingsReset.relaunch()
+                                }
                             }
+                            if (notSaved == null) scheduled = true
+                            val failure = notSaved ?: withContext(Dispatchers.IO) { ForkSettingsReset.relaunch() }
                             if (failure != null) {
                                 resetting = false
                                 error = failure
                             }
                         }
                     },
-                    onDismiss = onDismiss,
+                    onDismiss = {
+                        if (!scheduled) {
+                            onDismiss()
+                        } else {
+                            resetting = true
+                            scope.launch {
+                                val failed = withContext(Dispatchers.IO) { runCatching { ForkSettingsReset.unschedule() }.exceptionOrNull() }
+                                resetting = false
+                                if (failed == null) {
+                                    scheduled = false
+                                    DesktopTrackLog.log("reset: called off after a failed restart")
+                                    onDismiss()
+                                } else {
+                                    error = "The reset could not be called off (${failed.message ?: failed.javaClass.simpleName}). It will run the next time BitChord starts."
+                                }
+                            }
+                        }
+                    },
                 )
             }
         }

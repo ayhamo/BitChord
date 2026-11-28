@@ -19,7 +19,8 @@ import java.util.prefs.Preferences
  * - [Tokens]: in [DesktopPersistence], the store that already holds the `sp_dc` cookie and the Last.fm session key,
  *   so a backup, a portable folder and a sign-out treat them alike. The refresh token is long-lived (it lasts until the
  *   listener removes access), so on Windows it is sealed with DPAPI the way [DesktopPersistence.saveSourceConfigs]
- *   seals source credentials; elsewhere, or when DPAPI fails, it is kept as the cookie is. A portable folder carried to
+ *   seals source credentials; off Windows it is kept as the cookie is, and when DPAPI fails on Windows it is kept in
+ *   memory only ([Tokens.sessionOnly], audit 2026-11-28 #13; it used to fall back to plain JSON). A portable folder carried to
  *   another Windows account can't unseal it: [Tokens.loadTokens] then answers null and the section offers Connect.
  * - [Kv]: a node of its own under Java Preferences (the portable folder's `data\prefs` through [ForkFilePreferences]).
  * - [Files]: `bitchord/spotify-web/` in the app's data folder, beside [ForkQueues]' file (inside `data\` in the
@@ -61,13 +62,29 @@ internal object ForkSpotifyWebStore {
             loaded = true
             if (tokens == null) {
                 persistence.saveString(KEY_TOKENS, "")
+                sessionOnly = false
                 return
             }
             val text = json.encodeToString(ForkSpotifyTokens.serializer(), tokens)
             val sealed = DesktopWindowsCrypto.protect(text.toByteArray(StandardCharsets.UTF_8))
-            persistence.saveString(KEY_TOKENS, sealed?.let { SEALED + Base64.getEncoder().encodeToString(it) } ?: text)
+            sessionOnly = storeAs(DesktopPlatform.isWindows, sealed?.let { SEALED + Base64.getEncoder().encodeToString(it) }, text).let { kept ->
+                persistence.saveString(KEY_TOKENS, kept.orEmpty())
+                kept == null
+            }
+            if (sessionOnly) DesktopTrackLog.log("spotify web: Windows could not protect the sign-in; kept for this session only")
             runCatching { persistence.preferences.flush() } // a refresh token Spotify just rotated must survive a crash
         }
+
+        /**
+         * True when the last tokens could not be sealed on Windows and are held in memory only (audit 2026-11-28 #13):
+         * the refresh token lasts until the listener removes access, so it is never written there in plain text; the
+         * section says so, and the next start asks for Connect again.
+         */
+        @Volatile var sessionOnly = false
+            private set
+
+        /** What to write: the sealed form, else the plain one only off Windows (as the cookie is kept), else nothing. */
+        internal fun storeAs(windows: Boolean, sealed: String?, plain: String): String? = sealed ?: plain.takeUnless { windows }
 
         override var clientId: String
             get() = persistence.string(KEY_CLIENT_ID).trim()

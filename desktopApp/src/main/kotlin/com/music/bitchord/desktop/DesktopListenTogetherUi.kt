@@ -51,7 +51,7 @@ import com.music.bitchord.data.listentogether.JamInvite
 import com.music.bitchord.data.listentogether.PartyActivity
 import com.music.bitchord.data.listentogether.PartyMember
 import com.music.bitchord.data.listentogether.PartyPreview
-import com.music.bitchord.desktop.forkicons.DesktopIcons
+import com.music.bitchord.desktop.forkicons.DesktopIcons // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -98,7 +98,7 @@ internal fun DesktopListenTogetherDialog(autoplayEnabled: Boolean, onDismiss: ()
                 }
                 // A page is left by the window's back, as every other page is.
                 if (!LocalDesktopPanelIsPage.current) {
-                    IconButton(onClick = onDismiss) { Icon(DesktopIcons.Actions.Close, "Close") }
+                    IconButton(onClick = onDismiss) { Icon(DesktopIcons.Actions.Close, "Close") } // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
                 }
             }
             if (!LocalDesktopPanelIsPage.current) HorizontalDivider(color = DesktopCardEdge)
@@ -281,7 +281,7 @@ private fun PartyLanding(
         item {
             Column(Modifier.desktopCardInset(RoundedCornerShape(14.dp)).padding(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(DesktopIcons.Settings.General, null, tint = DesktopSecondary, modifier = Modifier.size(20.dp))
+                    Icon(DesktopIcons.Settings.General, null, tint = DesktopSecondary, modifier = Modifier.size(20.dp)) // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text("Party server", fontWeight = FontWeight.Medium)
@@ -344,7 +344,7 @@ private fun JoinConfirmation(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(DesktopIcons.Status.Groups, null, tint = DesktopAccent, modifier = Modifier.size(54.dp))
+        Icon(DesktopIcons.Status.Groups, null, tint = DesktopAccent, modifier = Modifier.size(54.dp)) // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
         Spacer(Modifier.height(14.dp))
         Text(
             if (preview.hostName.isBlank()) "Join this party?" else "Join ${preview.hostName}’s party?",
@@ -410,7 +410,7 @@ private fun RoomHero(state: DesktopListenTogether.State) {
         Spacer(Modifier.width(10.dp))
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             TextButton(onClick = { DesktopExternalLinks.copy(invite) }) {
-                Icon(DesktopIcons.Actions.Copy, null, modifier = Modifier.size(17.dp))
+                Icon(DesktopIcons.Actions.Copy, null, modifier = Modifier.size(17.dp)) // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
                 Spacer(Modifier.width(7.dp))
                 Text("Copy invite")
             }
@@ -484,7 +484,7 @@ private fun HostControls(state: DesktopListenTogether.State) {
         Text("HOST CONTROLS", color = DesktopSecondary, style = MaterialTheme.typography.labelSmall)
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (state.hostOnlyControl) DesktopIcons.Settings.Lock else DesktopIcons.Settings.LockOpen, null, modifier = Modifier.size(20.dp))
+            Icon(if (state.hostOnlyControl) DesktopIcons.Settings.Lock else DesktopIcons.Settings.LockOpen, null, modifier = Modifier.size(20.dp)) // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text("Only I can control playback")
@@ -541,7 +541,7 @@ private fun MemberRow(member: PartyMember, isYou: Boolean, canKick: Boolean, onK
             )
         }
         if (canKick) IconButton(onClick = onKick, modifier = Modifier.size(30.dp)) {
-            Icon(DesktopIcons.Actions.RemoveCircle, "Remove", tint = DesktopDestructive, modifier = Modifier.size(18.dp))
+            Icon(DesktopIcons.Actions.RemoveCircle, "Remove", tint = DesktopDestructive, modifier = Modifier.size(18.dp)) // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
         }
     }
 }
@@ -556,7 +556,7 @@ private fun PartyAvatar(url: String?, size: Int, fallback: String = "") {
             contentAlignment = Alignment.Center,
         ) {
             if (fallback.isNotBlank()) Text(fallback.take(1).uppercase(), fontWeight = FontWeight.Bold)
-            else Icon(DesktopIcons.Settings.Account, null, tint = DesktopSecondary, modifier = Modifier.size((size * .55f).dp))
+            else Icon(DesktopIcons.Settings.Account, null, tint = DesktopSecondary, modifier = Modifier.size((size * .55f).dp)) // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
         }
     }
 }

@@ -45,6 +45,9 @@ fun ForkBestMixQueuePhone(controller: Player?) {
                 else -> null
             }
 
+            // best-mix.md rule 1 (audit 2026-11-28): the crossfade controller armed or blending, as the queue chips wait for it
+            override fun mixPlaying(): Boolean = ForkQueueChipsPhone.transitioning?.invoke() == true
+
             override fun snapshot(): Pair<Song, List<Song>>? {
                 val c = current ?: return null
                 if (c.mediaItemCount == 0) return null

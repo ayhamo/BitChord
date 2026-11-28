@@ -45,7 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import com.music.bitchord.desktop.forkicons.DesktopIcons
+import com.music.bitchord.desktop.forkicons.DesktopIcons // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
 import com.music.bitchord.ui.icons.BitChordIcons
 import kotlin.math.abs
 
@@ -184,7 +184,7 @@ private fun ReorderableSourceList(
                             onClick = { onToggle(name) },
                             leading = {
                                 Icon(
-                                    DesktopIcons.Actions.DragHandle,
+                                    DesktopIcons.Actions.DragHandle, // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
                                     DesktopStrings["drag_to_reorder", "Drag to reorder"],
                                     tint = DesktopSecondary,
                                     modifier = Modifier

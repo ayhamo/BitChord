@@ -362,22 +362,16 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
 
         private fun commitNow(): Uri {
             if (part != null && target != null) {
-                // fork: never over a file already there (another worker's track of the same name)
-                val landed = synchronized(DownloadStore) {
-                    val folder = target.parentFile ?: error("No download folder")
-                    val free = File(folder, DownloadStore.forkFreeName(target.name) { File(folder, it).exists() })
-                    if (!part.renameTo(free)) error("Could not finish writing $name")
-                    free
-                }
+                if (!part.renameTo(target)) error("Could not finish writing $name")
                 // Nothing indexes a file that simply appeared; without this it
                 // is on disk and invisible to every app that lists media.
                 MediaScannerConnection.scanFile(
                     context,
-                    arrayOf(landed.absolutePath), // fork: was target
+                    arrayOf(target.absolutePath),
                     null,
                     null,
                 )
-                return Uri.fromFile(landed) // fork: was target
+                return Uri.fromFile(target)
             }
             context.contentResolver.update(
                 uri,

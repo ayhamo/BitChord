@@ -74,6 +74,23 @@ private class ForkSkipMaskPlayer(
         }
     }
 
+    // playback.md rule 7: a Next or Previous just after a mix's handoff acts on the new song (CrossfadeController.forkBoundaryPress).
+    override fun seekToNext() {
+        if (!crossfade.forkBoundaryPress(next = true)) super.seekToNext()
+    }
+
+    override fun seekToNextMediaItem() {
+        if (!crossfade.forkBoundaryPress(next = true)) super.seekToNextMediaItem()
+    }
+
+    override fun seekToPrevious() {
+        if (!crossfade.forkBoundaryPress(next = false)) super.seekToPrevious()
+    }
+
+    override fun seekToPreviousMediaItem() {
+        if (!crossfade.forkBoundaryPress(next = false)) super.seekToPreviousMediaItem()
+    }
+
     override fun seekTo(positionMs: Long) {
         if (!crossfade.forkSkip.carryOut(positionMs)) super.seekTo(positionMs)
     }

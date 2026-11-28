@@ -36,23 +36,43 @@ import kotlinx.serialization.json.Json
  * What is written is Revived's bounded subset: at most [MAX_SHELVES] shelves of [MAX_ITEMS] cards,
  * [MAX_BYTES] in all, plus the fork's per-shelf layout ([ForkShelfStyle]) so a cached Speed dial or
  * card shelf is drawn as the fresh one will be (no jump when it is replaced). No session cookie,
- * visitor id, continuation token or chip params are stored, and a URL carrying anything that looks
- * like a credential in its query is dropped ([withoutCredentials]). The account is recorded only as
- * a SHA-256 of `DesktopApp`'s Home identity (`"<signed in>/<account id>"`), and a page saved for one
- * account is never shown for another.
+ * visitor id or continuation token is stored, nor the chips and their params. A shelf's own browse
+ * params are kept (its "See all" `moreParams`, its buttons' and its Play all's params): they are the
+ * public navigation parameters YouTube sends every listener of that shelf, needed for those links to
+ * work from the saved page. A URL carrying anything that looks like a credential in its query is
+ * dropped ([withoutCredentials]). The account is recorded only as a SHA-256 of `DesktopApp`'s Home
+ * identity (`"<signed in>/<account id>"`) joined with the active brand/profile channel
+ * ([cacheIdentity]), and a page saved for one account or channel is never shown for another.
+ *
+ * The file sits in its own [FOLDER] under the media cache: as a loose file there it was a candidate
+ * for `DesktopMediaCache.trim()`'s least-recently-used eviction (audit 2026-11-28), which only
+ * looks at the folder's top-level files. "Reset all app data" empties the folder
+ * (ForkSettingsReset.CACHE_FOLDERS).
  *
  * A chip's Home (ForkHomeChips) is neither shown from nor written to the cache: it is not the page a
  * start opens on.
  */
 internal object ForkDesktopHomeCache {
 
+    internal const val FOLDER = "home"
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val file: Path get() = DesktopMediaCache.directory.resolve("home-v1.json")
+    private val file: Path get() = DesktopMediaCache.directory.resolve(FOLDER).resolve("home-v1.json")
 
     /** The saved page for the identity Home is loading now, or null (none, another account, or read failed). */
     val cached = MutableStateFlow<List<HomeShelf>?>(null)
     private var current: String? = null
+    private var currentKey: String? = null
     private var reading: Job? = null
+
+    /**
+     * `DesktopApp`'s Home identity (signed in / account) with the brand or profile channel in use:
+     * one Google account can switch between its own channel and brand channels
+     * (`DesktopAccounts.activeProfileId`), each with its own Home, and `DesktopApp`'s identity
+     * leaves the channel out, so one channel's saved page was shown for another (audit 2026-11-28).
+     */
+    internal fun cacheIdentity(identity: String, profileId: String?): String =
+        if (profileId.isNullOrBlank()) identity else "$identity/profile:$profileId"
 
     /**
      * Called as Home starts loading for [identity]: forgets the page of any other identity at once
@@ -61,19 +81,27 @@ internal object ForkDesktopHomeCache {
     @Synchronized
     fun prime(identity: String?) {
         reading?.cancel()
-        if (identity != current) cached.value = null
+        val key = identity?.let { cacheIdentity(it, runCatching { DesktopAccounts.activeProfileId() }.getOrNull()) }
+        if (key != currentKey) cached.value = null
         current = identity
-        if (identity == null) return
+        currentKey = key
+        if (key == null) return
         reading = scope.launch {
-            val page = read(file, identity)
-            synchronized(this@ForkDesktopHomeCache) { if (current == identity) cached.value = page.takeIf { it.isNotEmpty() } }
+            val page = read(file, key)
+            synchronized(this@ForkDesktopHomeCache) { if (currentKey == key) cached.value = page.takeIf { it.isNotEmpty() } }
         }
     }
 
-    /** Saves YouTube's first page of Home for [identity]; skipped for a chip's Home. */
+    /**
+     * Saves YouTube's first page of Home for [identity]; skipped for a chip's Home. Saved under the
+     * channel [prime] saw for that load, so a channel switched while the page loaded does not get
+     * the old channel's page.
+     */
+    @Synchronized
     fun save(identity: String?, shelves: List<HomeShelf>) {
         if (identity == null || ForkHomeChips.selected.value != null || shelves.none { it.items.isNotEmpty() }) return
-        scope.launch { write(file, identity, shelves) }
+        val key = currentKey?.takeIf { identity == current } ?: return
+        scope.launch { write(file, key, shelves) }
     }
 
     /** SHA-256 of [identity], length-prefixed as Revived's `Identity.fingerprint()`. */

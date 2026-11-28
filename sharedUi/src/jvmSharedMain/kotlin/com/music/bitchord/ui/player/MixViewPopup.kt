@@ -816,7 +816,7 @@ internal fun MixViewOverlay(hazeState: HazeState) {
                 held = null
                 heldBlend = false
             }
-            heldBlend -> Unit
+            heldBlend && !ForkMixViewHold.movesOn(com.music.bitchord.playback.smart.ForkMixPicks.active, held, currentPreview) -> Unit // fork: under Automix v2 a finished mix gives way to the next pair's plan (ForkMixViewHold)
             currentPreview != null -> held = currentPreview
         }
     }

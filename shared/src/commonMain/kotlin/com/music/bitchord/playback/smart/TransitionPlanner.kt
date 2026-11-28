@@ -363,7 +363,7 @@ private fun harmonicallyCompatible(left: String, right: String): Boolean {
 
 /** A key the analyzer was not confident about is no key at all. */
 private fun trustedKey(analysis: TrackAnalysis): String =
-    if (analysis.key.isBlank() || analysis.keyConfidence < 0.25) "" else analysis.key
+    if (!ForkAutomix.classicTrustsKey(analysis) || analysis.key.isBlank() || analysis.keyConfidence < 0.25) "" else analysis.key // fork: no native key for Classic (ForkAutomix.classicTrustsKey)
 
 private fun nearestTimedValue(
     values: List<Double>,

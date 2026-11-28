@@ -4365,7 +4365,7 @@ private fun BitChordApp(
                 // Whichever bar is drawing reports its height here, for the
                 // guard to read at layout — never in composition, see the guard.
                 val floatingBarsHeight = remember { mutableIntStateOf(0) }
-                FloatingBarsTapGuard(
+                com.music.bitchord.ui.components.ForkFloatingBarsTapGuard( // fork: the bars' own box, not the full width + 8 dp: landscape rows beside the bars take taps (ForkFloatingBarsTapGuard)
                     barsHeight = { floatingBarsHeight.intValue },
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )

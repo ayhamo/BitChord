@@ -2464,7 +2464,7 @@ fun NowPlayingScreen(
                                     // let go of on the way, as the portrait
                                     // sleeve's are: the cover does neither.
                                     val t = dockT()
-                                    val scale = if (t >= 1f) landscapeArtScale else 1f + (landscapeArtScale - 1f) * t
+                                    val scale = forkVideoArtScale(if (t >= 1f) landscapeArtScale else 1f + (landscapeArtScale - 1f) * t) // fork: no paused shrink on the PC watch layout's video stage (ForkMusicVideoLayout.kt)
                                     scaleX = scale
                                     scaleY = scale
                                     translationX = if (t >= 1f) swipeSettle.value else swipeSettle.value * t
@@ -2472,7 +2472,7 @@ fun NowPlayingScreen(
                                 // With a panel up the sleeve is the way back to
                                 // the player, as the portrait thumbnail is.
                                 .clickable(
-                                    enabled = panelOpen,
+                                    enabled = panelOpen && !LocalForkVideoWatch.current, // fork: the PC watch layout's video is not the way back (ForkMusicVideoLayout.kt)
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
                                 ) {
@@ -2505,7 +2505,7 @@ fun NowPlayingScreen(
                                             onRenderedChanged = { videoRendered = it },
                                             modifier = Modifier.fillMaxSize(),
                                         )
-                                        if (!panelOpen) {
+                                        if (!panelOpen || LocalForkVideoWatch.current) { // fork: the PC watch layout keeps the video's corner buttons beside a panel (ForkMusicVideoLayout.kt)
                                             VideoCornerControls(
                                                 fullscreen = false,
                                                 onToggleFullscreen = enterFullscreen,
@@ -2703,7 +2703,7 @@ fun NowPlayingScreen(
                             onSongMenu = onQueueSongMenu,
                             onDragActiveChange = onQueueDragActiveChange,
                             onSwipeToQueue = onQueueSwipeToQueue,
-                            gesturesEnabled = queueOpen && !lyricsOpen && !queueDragging,
+                            gesturesEnabled = (queueOpen || LocalForkVideoWatch.current) && !lyricsOpen && !queueDragging, // fork: the PC watch layout's "Up next" is always shown (ForkMusicVideoLayout.kt)
                             undoNotice = queueUndoNotice,
                             selection = queueSelection,
                             onBulkAction = onQueueBulkAction,

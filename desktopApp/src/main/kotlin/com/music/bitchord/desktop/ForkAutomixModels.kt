@@ -19,9 +19,13 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.HexFormat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 
 /**
  * Fork: the Automix models' SHA-256 check from Desktop Revived v1.10.1 (`DesktopAutomixModels.kt`,
@@ -59,24 +63,60 @@ internal object ForkAutomixModels {
     }
 
     val status = MutableStateFlow<Status>(Status.Checking)
-    @Volatile private var checked = false
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var running: Job? = null
 
-    /** Hashes the bundled models, and the unpacked copies the analyser loads when they exist; once per run. */
-    suspend fun check() {
-        if (checked) return
-        checked = true
-        status.value = withContext(Dispatchers.IO) {
-            val unpacked = runCatching { DesktopAnalysisRuntime.analysisHome().toPath() }.getOrNull()
-            judge(manifest) { model ->
-                val bundled = javaClass.getResourceAsStream("/models/${model.name}")?.use { matches(it, model) }
-                val copy = unpacked?.resolve(model.name)?.takeIf { Files.isRegularFile(it) }?.let { matches(it, model) }
-                when {
-                    bundled == null -> null
-                    else -> bundled && copy != false
-                }
+    /**
+     * Hashes the bundled models, and the unpacked copies the analyser loads when they exist; once per
+     * run. The hashing runs in this object's own scope, not the caller's: the row's LaunchedEffect
+     * used to do it, and the "once" flag was set before hashing, so leaving Settings while ~32 MB
+     * were being hashed cancelled the work and left the row on "Checking…" for the rest of the run
+     * (audit 2026-11-28).
+     */
+    fun check() {
+        launchCheck(scope, ::hashModels)
+    }
+
+    /**
+     * Starts [compute] in [scope] unless a check has already started; [status] is set from its
+     * result. A check that throws is forgotten, so the next visit tries again.
+     */
+    @Synchronized
+    internal fun launchCheck(scope: CoroutineScope, compute: () -> Status): Job {
+        running?.let { return it }
+        // Started only once it is recorded, so a failure clearing [running] cannot come before it is set.
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val result = runCatching(compute).getOrNull()
+            if (result == null) {
+                synchronized(this@ForkAutomixModels) { running = null }
+                return@launch
+            }
+            status.value = result
+            (result as? Status.Mismatch)?.let { DesktopTrackLog.log("automix models: SHA-256 mismatch: ${it.names}") }
+        }
+        running = job
+        job.start()
+        return job
+    }
+
+    /** For tests: forgets the check so it can run again. */
+    @Synchronized
+    internal fun resetForTest() {
+        running?.cancel()
+        running = null
+        status.value = Status.Checking
+    }
+
+    private fun hashModels(): Status {
+        val unpacked = runCatching { DesktopAnalysisRuntime.analysisHome().toPath() }.getOrNull()
+        return judge(manifest) { model ->
+            val bundled = javaClass.getResourceAsStream("/models/${model.name}")?.use { matches(it, model) }
+            val copy = unpacked?.resolve(model.name)?.takeIf { Files.isRegularFile(it) }?.let { matches(it, model) }
+            when {
+                bundled == null -> null
+                else -> bundled && copy != false
             }
         }
-        (status.value as? Status.Mismatch)?.let { DesktopTrackLog.log("automix models: SHA-256 mismatch: ${it.names}") }
     }
 
     /** [verify] gives null for a model absent from the build, else whether every copy matched. */

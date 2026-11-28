@@ -46,7 +46,23 @@ object ForkAppleAnalysisStore {
     const val DIR_NAME = "automix_apple"
 
     /** Rule 6: raised with any change to rules 3-5 ([ForkAppleAnalysis.VERSION_SUFFIX]'s number). */
-    const val VERSION = "apple1"
+    const val VERSION = "apple2"
+
+    /**
+     * Rule 6 with 5.8 (2026-11-28): a song whose saved analysis Apple's analysis made under an older [VERSION]
+     * (its overlay file says so) is analysed again once: `AnalysisStore.load` drops it through this. The new pass
+     * writes an overlay of this version, or removes the old one when Apple's isn't used, so it is not redone again.
+     */
+    fun staleAnalysis(id: String): Boolean {
+        val d = dir ?: return false
+        if (id.isBlank()) return false
+        return staleIds.computeIfAbsent(id) {
+            val f = File(d, "${safe(id)}.json")
+            f.isFile && runCatching { (ForkV2Json.parse(f.readText()) as Map<*, *>)["version"] != VERSION }.getOrDefault(true)
+        }
+    }
+
+    private val staleIds = ConcurrentHashMap<String, Boolean>()
 
     /** Rule 1's words, on both apps. */
     const val SETTING_TITLE = "Use Apple Music's analysis"
@@ -81,6 +97,7 @@ object ForkAppleAnalysisStore {
         _enabled.value = runCatching { File(d, SETTING_FILE).readText().trim() != "off" }.getOrDefault(true)
         overlays.clear()
         noOverlay.clear()
+        staleIds.clear()
         ForkAppleAnalysis.overlay = ::applyOverlay
     }
 
@@ -99,7 +116,10 @@ object ForkAppleAnalysisStore {
     /** Told a song's title, artist, album and length when its analysis is asked for (the lookup needs them). */
     fun noteSong(id: String, title: String?, artist: String?, album: String?, durationSec: Double) {
         if (id.isBlank() || title.isNullOrBlank()) return
-        meta[id] = Meta(title, artist.orEmpty(), album?.takeIf { it.isNotBlank() }, durationSec)
+        // Audit 2026-11-28 item 17: a note without a length (Best Mix's queue rows without `durationText`)
+        // keeps the length a caller that knew it (the playing service) noted, instead of overwriting it with NaN.
+        val length = if (durationSec > 0) durationSec else meta[id]?.durationSec?.takeIf { it > 0 } ?: durationSec
+        meta[id] = Meta(title, artist.orEmpty(), album?.takeIf { it.isNotBlank() }, length)
         if (meta.size > 2000) meta.keys.take(500).forEach { meta.remove(it) }
     }
 
@@ -137,7 +157,7 @@ object ForkAppleAnalysisStore {
 
     /** Rule 2, blocking (network). Null: not found, no analysis, or a failure (each logged once). */
     fun lookup(id: String): Found? {
-        found[id]?.let { return it }
+        found[id]?.let { f -> if (id !in guessed || !((meta[id]?.durationSec ?: 0.0) > 0)) return f }
         if (id in notOnApple) return null
         readFound(id)?.let { found[id] = it; return it }
         val get = ampGet ?: return null.also { log("$id: no Apple Music client") }
@@ -156,9 +176,22 @@ object ForkAppleAnalysisStore {
         }
         val f = Found(song.first, song.second, ForkAppleAnalysis.Attrs.fromJson(raw), raw)
         found[id] = f
-        writeFound(id, f)
+        if (m.durationSec > 0) {
+            guessed -= id
+            writeFound(id, f)
+        } else {
+            guessed += id
+        }
         return f
     }
+
+    /**
+     * Ids whose [found] row was picked without a length (audit 2026-11-28 item 17): the ISRC path then takes the
+     * first row and the matcher scores no length, so a single and its extended cut are a toss-up. Such a row is
+     * kept for this session only, never written to `<id>.attrs.json`, and looked up again once a length is known;
+     * written for good, the analyser's 2.5 s length gate refused the wrong cut on every later pass.
+     */
+    private val guessed = ConcurrentHashMap.newKeySet<String>()
 
     /** (Apple id, length in s), or null: ISRC first, else the search and the track matcher. */
     @Suppress("UNCHECKED_CAST")
@@ -181,7 +214,9 @@ object ForkAppleAnalysisStore {
         val term = "${m.title} ${m.artist}".trim()
         val body = get("$AMP/search?term=${enc(term)}&types=songs&limit=10")
             ?: return null.also { log("$id: the Apple search failed") }
-        val list = rows(body, search = true).orEmpty()
+        // (audit 2026-11-28, the extension's 36ce434: a failed search is not "not on Apple Music". A failed
+        // request already returned above; an answer that can't be read is a failure too, not kept either.)
+        val list = rows(body, search = true) ?: return null.also { log("$id: the Apple search answer was unreadable") }
         val songs = list.mapNotNull { r ->
             val a = attrs(r)
             val appleId = r["id"]?.toString() ?: return@mapNotNull null
@@ -247,8 +282,12 @@ object ForkAppleAnalysisStore {
         }.onFailure { log("$id: not used (${it.message}): our models") }
     }
 
-    /** What replaces the models' output in the analyser's TrackAnalysis. */
-    class Take(val headSide: BeatSide?, val tailSide: BeatSide?, val vocalWindows: List<CurveWindow>, val source: ForkAppleAnalysis.Source)
+    /**
+     * What replaces the models' output in the analyser's TrackAnalysis. Rule 5.8: a null field is one Apple
+     * gives none of, and the analyser runs its model for it (a null [headSide] or, on a song over 59 s,
+     * [tailSide]: the beat model on that span; null [vocalWindows]: the vocal model on its windows).
+     */
+    class Take(val headSide: BeatSide?, val tailSide: BeatSide?, val vocalWindows: List<CurveWindow>?, val source: ForkAppleAnalysis.Source)
 
     /** Whether [check] passed for [id] (the analyser then skips both models). */
     fun usable(id: String): Boolean = checked.containsKey(id)
@@ -272,10 +311,13 @@ object ForkAppleAnalysisStore {
             mapped.appleAnalysis = source
             writeOverlay(id, mapped)
             log("$id: from Apple Music's analysis (${source.id}, ${source.why}, offset ${(offset * 1000).roundToInt()} ms)")
+            val missing = ForkAppleAnalysis.missing(mapped, durationSec)
+            if (missing.beats || missing.vocals) log("$id: Apple gives no ${listOfNotNull("beats".takeIf { missing.beats }, "vocals".takeIf { missing.vocals }).joinToString(" or ")} here: our model for those (rule 5.8)")
             Take(
                 mapped.headBeats?.let(::side),
-                (mapped.tailBeats ?: mapped.headBeats)?.let(::side), // a short song's tail is its head, as the analysers' own spans
-                mapped.vocals.map { CurveWindow(it.startSec, it.fps, it.curve) },
+                // a short song's tail is its head, as the analysers' own spans; a long song's missing tail: the model's (5.8)
+                (if (durationSec > ForkAppleAnalysis.BEAT_WINDOW_SEC) mapped.tailBeats else mapped.headBeats)?.let(::side),
+                mapped.vocals?.map { CurveWindow(it.startSec, it.fps, it.curve) },
                 source,
             )
         }.onFailure { dropOverlay(id); log("$id: not used (${it.message}): our models") }.getOrNull()
@@ -307,6 +349,7 @@ object ForkAppleAnalysisStore {
     }
 
     private fun dropOverlay(id: String) {
+        staleIds.remove(id)
         overlays.remove(id)
         noOverlay += id
         dir?.let { runCatching { File(it, "${safe(id)}.json").delete() } }
@@ -317,6 +360,7 @@ object ForkAppleAnalysisStore {
     private fun beats(s: ForkV2Analysis.BeatSide?) = s?.let { linkedMapOf("beats" to it.beats, "downbeats" to it.downbeats, "bpm" to it.bpm, "confidence" to it.confidence) }
 
     private fun writeOverlay(id: String, m: ForkAppleAnalysis.Mapped) {
+        staleIds.remove(id)
         overlays[id] = m
         noOverlay.remove(id)
         val d = dir ?: return
@@ -329,7 +373,7 @@ object ForkAppleAnalysisStore {
             "headBeats" to beats(m.headBeats),
             "tailBeats" to beats(m.tailBeats),
             "key" to m.key?.let { linkedMapOf("keyName" to it.keyName, "num" to it.camelotNum, "letter" to it.camelotLetter.toString(), "keyConfidence" to it.keyConfidence) },
-            "vocals" to m.vocals.map { linkedMapOf("startSec" to it.startSec, "fps" to it.fps, "curve" to it.curve) },
+            "vocals" to m.vocals?.map { linkedMapOf("startSec" to it.startSec, "fps" to it.fps, "curve" to it.curve) },
         )
         runCatching { File(d, "${safe(id)}.json").writeText(ForkV2Json.write(json)) }
     }
@@ -356,7 +400,7 @@ object ForkAppleAnalysisStore {
                 headBeats = b(m["headBeats"]),
                 tailBeats = b(m["tailBeats"]),
                 key = k?.let { ForkAppleAnalysis.Key(it["keyName"] as String, d(it["num"]).toInt(), (it["letter"] as String)[0], d(it["keyConfidence"])) },
-                vocals = (m["vocals"] as? List<Any?>).orEmpty().mapNotNull { o ->
+                vocals = (m["vocals"] as? List<Any?>)?.mapNotNull { o -> // (none: Apple gave no vocal activity, rule 5.8)
                     val w = o as? Map<String, Any?> ?: return@mapNotNull null
                     ForkV2Analysis.VocalWindow().apply {
                         startSec = d(w["startSec"]); fps = d(w["fps"])

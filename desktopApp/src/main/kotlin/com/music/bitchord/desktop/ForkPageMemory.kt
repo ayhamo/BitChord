@@ -29,8 +29,10 @@ import kotlinx.coroutines.withContext
  *
  * Narrower than Revived on purpose: our Home is kept while other pages are visited ("a page keeps its
  * place", DesktopApp), so Revived's unconditional discard of Home on every departure is not ported;
- * only the pressure-driven eviction is. Only Home and Explore are evictable here (we have no "New"
- * page, and Search's results are left alone so a search is never lost under the listener).
+ * only the pressure-driven eviction is. Home, Explore and New ([ForkNewFeed], Revived's New page,
+ * which Revived evicts too) are evictable; Search's results are left alone so a search is never lost
+ * under the listener. Search's empty-field landing is Explore's grid, so Search counts as the
+ * Explore page here ([forkMemoryPage]).
  */
 internal object ForkPageMemoryPolicy {
     /**
@@ -46,7 +48,9 @@ internal object ForkPageMemoryPolicy {
 
     const val HOME = "home"
     const val EXPLORE = "explore"
-    val EVICTABLE = setOf(HOME, EXPLORE)
+    /** `DesktopDestination.NEW`'s id. */
+    const val NEW = "new"
+    val EVICTABLE = setOf(HOME, EXPLORE, NEW)
 
     fun shouldTrimActivePage(rssBytes: Long, elapsedSinceTrimNs: Long): Boolean =
         rssBytes >= TRIM_THRESHOLD_BYTES && elapsedSinceTrimNs >= ACTIVE_PAGE_TRIM_COOLDOWN_NS
@@ -138,10 +142,23 @@ internal fun forkHomeFeedVisible(
 ): Boolean = onHome && !nestedPageOpen && !settingsOpen
 
 /**
+ * The page key [ForkPageMemoryWatch] is given, from `DesktopDestination.id`. Search counts as
+ * Explore: its empty-field landing draws Explore's state (ForkPcSearchLanding), and Explore reloads
+ * only on a change of destination, so dropping Explore while Search showed it left the landing on
+ * its skeleton until the page was left and opened again (audit 2026-11-28).
+ */
+internal fun forkMemoryPage(homeFeedVisible: Boolean, destinationId: String): String = when {
+    homeFeedVisible -> ForkPageMemoryPolicy.HOME
+    destinationId == ForkPageMemoryPolicy.EXPLORE || destinationId == "search" -> ForkPageMemoryPolicy.EXPLORE
+    else -> destinationId
+}
+
+/**
  * The RSS watch, placed once in `DesktopApp`. [page] is the page on screen ([ForkPageMemoryPolicy.HOME],
  * [ForkPageMemoryPolicy.EXPLORE] or any other key); [evictHome]/[evictExplore] drop that page's loaded
  * results, and [reloadHome] runs when Home is shown again after being dropped (Explore reloads by
- * itself once its state is back to Loading).
+ * itself once its state is back to Loading). New's feed lives in [ForkNewFeed], dropped here directly
+ * ([ForkNewFeed.evict]); its page loads again on the next visit.
  */
 @Composable
 internal fun ForkPageMemoryWatch(
@@ -182,6 +199,7 @@ internal fun ForkPageMemoryWatch(
             when (evict) {
                 ForkPageMemoryPolicy.HOME -> { onEvictHome(); homeDropped[0] = true }
                 ForkPageMemoryPolicy.EXPLORE -> onEvictExplore()
+                ForkPageMemoryPolicy.NEW -> ForkNewFeed.evict()
             }
             usage.remove(evict)
             withContext(Dispatchers.IO) { ForkPageMemoryPolicy.trimProcessMemory() }

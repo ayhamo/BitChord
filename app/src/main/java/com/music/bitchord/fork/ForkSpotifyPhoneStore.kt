@@ -97,16 +97,21 @@ class ForkSpotifyPhoneTokens(private val file: File, private val prefs: SharedPr
         }
     }
 
+    /**
+     * Sealing is inside the `runCatching` too (audit 2026-11-28 #8): a Keystore error used to escape from here after
+     * [plain] had changed, failing the request whose refresh had just succeeded. Now the tokens stay in memory for this
+     * process (the only copy Spotify still honours after a rotation) and the failure is logged.
+     */
     private fun persist() {
         val t = plain
-        val s = Sealed(
-            access = t?.access?.let(Box::seal),
-            refresh = t?.refresh?.let(Box::seal),
-            expiresAt = t?.expiresAt ?: 0,
-            scope = t?.scope.orEmpty(),
-            revoked = revokedNow,
-        )
         runCatching {
+            val s = Sealed(
+                access = t?.access?.let(Box::seal),
+                refresh = t?.refresh?.let(Box::seal),
+                expiresAt = t?.expiresAt ?: 0,
+                scope = t?.scope.orEmpty(),
+                revoked = revokedNow,
+            )
             file.parentFile?.mkdirs()
             if (t == null && !revokedNow) { file.delete(); return }
             val tmp = File(file.parentFile, file.name + ".tmp")

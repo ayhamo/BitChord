@@ -4,6 +4,8 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.security.MessageDigest
 import java.util.HexFormat
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -29,6 +31,42 @@ class ForkAutomixModelsTest {
         assertTrue(ForkAutomixModels.matches(ByteArrayInputStream(bytes), ForkAutomixModels.Model("m", 5, hash)))
         assertFalse(ForkAutomixModels.matches(ByteArrayInputStream(bytes), ForkAutomixModels.Model("m", 6, hash)))
         assertFalse(ForkAutomixModels.matches(ByteArrayInputStream("mode!".toByteArray()), ForkAutomixModels.Model("m", 5, hash)))
+    }
+
+    @Test fun `the check outlives the screen that asked for it and runs once`() = kotlinx.coroutines.runBlocking {
+        ForkAutomixModels.resetForTest()
+        val own = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val runs = java.util.concurrent.atomic.AtomicInteger()
+        try {
+            // The row's effect is cancelled (Settings closed) while the hashing runs.
+            val screen = launch { ForkAutomixModels.launchCheck(own) { runs.incrementAndGet(); gate.await(); ForkAutomixModels.Status.Verified } }
+            screen.join()
+            screen.cancel()
+            assertEquals(ForkAutomixModels.Status.Checking, ForkAutomixModels.status.value)
+            val again = ForkAutomixModels.launchCheck(own) { runs.incrementAndGet(); ForkAutomixModels.Status.Missing(listOf("x")) }
+            gate.countDown()
+            again.join()
+            assertEquals(ForkAutomixModels.Status.Verified, ForkAutomixModels.status.value)
+            assertEquals(1, runs.get())
+        } finally {
+            own.cancel()
+            ForkAutomixModels.resetForTest()
+        }
+    }
+
+    @Test fun `a check that fails is tried again`() = kotlinx.coroutines.runBlocking {
+        ForkAutomixModels.resetForTest()
+        val own = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+        try {
+            ForkAutomixModels.launchCheck(own) { error("unreadable") }.join()
+            assertEquals(ForkAutomixModels.Status.Checking, ForkAutomixModels.status.value)
+            ForkAutomixModels.launchCheck(own) { ForkAutomixModels.Status.Verified }.join()
+            assertEquals(ForkAutomixModels.Status.Verified, ForkAutomixModels.status.value)
+        } finally {
+            own.cancel()
+            ForkAutomixModels.resetForTest()
+        }
     }
 
     @Test fun `status names what is missing or wrong`() {

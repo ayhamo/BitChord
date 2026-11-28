@@ -38,8 +38,9 @@ object ForkSongSpeedRide {
     fun hold(player: ExoPlayer) {
         refresh()
         val h = held(speedOf(player).toFloat(), player.playbackParameters.speed, set, AppSettings.playbackSpeed.value)
-        h.speed?.let { player.setPlaybackSpeed(it) }
+        h.speed?.let { ForkSpeedOutput.aim(player, it) } // an output at 1x only isn't fought (ForkSpeedOutput)
         set = h.set
+        ForkSpeedOutput.restore(player, AppSettings.playbackSpeed.value) // the picked speed back on a song that plays it
     }
 
     /** What [hold] does: the speed to put on the player (null: leave it), and what [set] is then. */

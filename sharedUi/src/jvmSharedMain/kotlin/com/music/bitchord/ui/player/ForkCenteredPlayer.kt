@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.SubcomposeLayout
@@ -74,6 +76,10 @@ internal fun ForkCenteredPlayerColumns(
         transitionSpec = { if (reduceMotion) snap() else tween(360) },
         label = "forkCenteredFraction",
     ) { if (it == PlayerPane.Main) 0f else 1f }
+    // The action row's height as last measured in its real slot. Upstream's row is laid out by
+    // width (a BoxWithConstraints, so no intrinsics) but its height does not change with it, and
+    // the sleeve's size needs that height before the row's width is known.
+    val knownActionsHeight = remember { mutableIntStateOf(-1) }
 
     SubcomposeLayout(
         modifier
@@ -94,8 +100,11 @@ internal fun ForkCenteredPlayerColumns(
         val reserved = (if (compact) FORK_CENTERED_RESERVED_COMPACT else FORK_CENTERED_RESERVED).roundToPx()
         val minControls = FORK_CENTERED_MIN_CONTROLS.roundToPx()
 
-        // The row's height first (laid out by width, so measured at the narrowest it gets).
-        val actionsHeight = subcompose("actionsProbe") { Column { actions() } }
+        // The row's height first. A probe slot composed `actions()` a second time on every layout,
+        // with its own state and effects (audit area 1, item 14); now only the first pass probes,
+        // and later ones use the real slot's last height (the row's height is width-independent).
+        val known = knownActionsHeight.intValue
+        val actionsHeight = if (known >= 0) known else subcompose("actionsProbe") { Column { actions() } }
             .firstOrNull()
             ?.measure(Constraints(maxWidth = maxOf(minControls, leftContent)))
             ?.height ?: 0
@@ -124,6 +133,8 @@ internal fun ForkCenteredPlayerColumns(
         val row = subcompose(ForkCenteredSlot.Actions) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) { actions() }
         }.single().measure(Constraints(minWidth = stackWidth, maxWidth = stackWidth, maxHeight = height))
+        // A changed height (a party badge, say) lays out once more with the new one.
+        if (row.height != known) knownActionsHeight.intValue = row.height
 
         val stackHeight = art + stackGap + controls.height + rowGap + row.height
         val stackTop = ((height - stackHeight) / 2).coerceAtLeast(0)

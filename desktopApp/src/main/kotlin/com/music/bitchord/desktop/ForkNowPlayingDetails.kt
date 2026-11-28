@@ -90,9 +90,13 @@ internal object ForkNowPlayingDetails {
 internal fun ForkNowPlayingDetailsPanel(
     song: Song,
     isPlaying: Boolean,
-    signedIn: Boolean,
     liked: Boolean,
-    onToggleLike: () -> Unit,
+    /**
+     * Null hides the heart. DesktopApp passes the capsule star's own rule ([forkCanLike]), so a
+     * Navidrome or local song has a heart here as it has a star there (audit area 1, item 12);
+     * Revived's `signedIn && localUri == null` hid it for both.
+     */
+    onToggleLike: (() -> Unit)?,
     lyrics: List<LyricLine>?,
     lyricsLoading: Boolean,
     position: PlaybackPosition,
@@ -123,7 +127,6 @@ internal fun ForkNowPlayingDetailsPanel(
     val surface = ForkTheme.palette.lyricsSurface
     val palette = rememberDesktopArtworkPalette(song.thumbnailUrl)
     val lyricsCardColor = lyricsPreviewSurfaceColor(palette, dark = true)
-    val showLike = signedIn && song.localUri == null
     val clip = canvas?.takeIf { it.url.isNotBlank() }
     val upcoming = queue.withIndex().filter { it.index > queueIndex }.take(2)
 
@@ -133,7 +136,7 @@ internal fun ForkNowPlayingDetailsPanel(
     ) {
         // A backdrop clip is a portrait loop; the still cover stays underneath until it has a frame.
         Box(Modifier.fillMaxWidth().aspectRatio(if (clip != null) 0.78f else 1f).clip(shape)) {
-            DesktopArtwork(url = song.thumbnailUrl, modifier = Modifier.fillMaxSize(), px = 800, contentDescription = "Artwork for " + song.title)
+            ForkFallbackArtwork(url = song.thumbnailUrl, modifier = Modifier.fillMaxSize(), px = 800, contentDescription = "Artwork for " + song.title) // a converted video's maxresdefault may not exist (ForkArtworkSource)
             if (clip != null) {
                 key(clip.url) {
                     DesktopCanvasView(url = clip.url, fallbackUrl = clip.fallbackUrl, modifier = Modifier.fillMaxSize(), isPlaying = isPlaying)
@@ -163,7 +166,7 @@ internal fun ForkNowPlayingDetailsPanel(
                             modifier = Modifier.clickable { onOpenArtist(song.artistId, song.artist) },
                         )
                     }
-                    DetailsActions(showLike, liked, onToggleLike, { onOpenArtist(song.artistId, song.artist) }, Color.White, 32)
+                    DetailsActions(liked, onToggleLike, { onOpenArtist(song.artistId, song.artist) }, Color.White, 32)
                 }
             }
         }
@@ -176,7 +179,7 @@ internal fun ForkNowPlayingDetailsPanel(
                         modifier = Modifier.clickable { onOpenArtist(song.artistId, song.artist) },
                     )
                 }
-                DetailsActions(showLike, liked, onToggleLike, { onOpenArtist(song.artistId, song.artist) }, DesktopSecondary, 34)
+                DetailsActions(liked, onToggleLike, { onOpenArtist(song.artistId, song.artist) }, DesktopSecondary, 34)
             }
         }
         LyricsPreviewCard(lyrics, lyricsLoading, position, onShowLyrics, lyricsCardColor)
@@ -219,8 +222,8 @@ internal fun ForkNowPlayingDetailsPanel(
 }
 
 @Composable
-private fun DetailsActions(showLike: Boolean, liked: Boolean, onToggleLike: () -> Unit, onArtist: () -> Unit, tint: Color, size: Int) {
-    if (showLike) {
+private fun DetailsActions(liked: Boolean, onToggleLike: (() -> Unit)?, onArtist: () -> Unit, tint: Color, size: Int) {
+    if (onToggleLike != null) {
         DesktopToolbarButton(onClick = onToggleLike, size = size.dp) {
             Icon(
                 if (liked) DesktopIcons.Player.LikeFilled else DesktopIcons.Player.Like,

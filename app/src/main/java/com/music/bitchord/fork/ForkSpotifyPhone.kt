@@ -90,12 +90,18 @@ object ForkSpotifyPhone {
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
     private var waiting: Job? = null
-    private var receiver: Loopback? = null
+    @Volatile private var receiver: Loopback? = null
 
     /** From [com.music.bitchord.BitChordApplication.onCreate]: keeps the job scheduled as the state says. */
     fun init(context: Context) {
         app = context.applicationContext
-        scope.launch { runCatching { refresh(); schedule() }.onFailure { Log.w(TAG, "spotify init: ${it.javaClass.simpleName}") } }
+        scope.launch {
+            // Someone who never connected nor turned a switch on: no WorkManager, no sync object, no file probes at
+            // launch (audit 2026-11-28 #9; upstream keeps WorkManager out of start-up on purpose, DriveBackup.kt:149).
+            // Neither can have a job scheduled: [schedule] needs both, and the worker cancels itself when disconnected.
+            if (!ForkSpotifyStartup.inUse(File(app.noBackupFilesDir, ForkSpotifyPhoneTokens.FILE).isFile, prefs.all.keys)) return@launch
+            runCatching { refresh(); schedule() }.onFailure { Log.w(TAG, "spotify init: ${it.javaClass.simpleName}") }
+        }
     }
 
     /** The Client ID last used (kept after a disconnect, so Reconnect needs no typing). */
@@ -127,7 +133,9 @@ object ForkSpotifyPhone {
                 while (true) {
                     val left = end - System.currentTimeMillis()
                     val query = if (left > 0) r.await(left) else null
-                    if (query == null) { _connect.value = Connect.Idle; return@launch }
+                    // Only this sign-in's own state: a second Connect closed this socket and set Waiting for its own
+                    // (audit 2026-11-28 #14).
+                    if (query == null) { if (receiver === r) _connect.value = Connect.Idle; return@launch }
                     val profile = try {
                         sync.finishConnectFromRedirect(query)
                     } catch (e: IllegalArgumentException) {
@@ -184,13 +192,17 @@ object ForkSpotifyPhone {
         }
     }
 
-    /** Forgets the tokens and what the features kept; the copies on YouTube Music and the plays in Replay stay. */
+    /**
+     * Forgets the tokens; what the features kept stays for the same Spotify account (forgotten when another connects),
+     * so reconnecting doesn't make every mirrored playlist again (audit 2026-11-28 #4). The copies on YouTube Music and
+     * the plays in Replay stay.
+     */
     fun disconnect() {
         cancelConnect()
         scope.launch {
             withContext(NonCancellable) {
                 ForkSpotifyWorker.cancel(app)
-                sync.disconnect(forgetData = true)
+                sync.disconnect()
                 refresh()
             }
         }
@@ -297,6 +309,15 @@ object ForkSpotifyPhone {
         }
 
         override fun close() { runCatching { server.close() } }
+    }
+}
+
+/** Whether the Spotify features need anything at launch (audit 2026-11-28 #9). */
+internal object ForkSpotifyStartup {
+    /** [tokenFile]: the sealed tokens exist (connected, or revoked and waiting for a reconnect); [prefKeys]: the store's keys. */
+    fun inUse(tokenFile: Boolean, prefKeys: Collection<String>): Boolean {
+        val switch = ForkSpotifySync.onKey(ForkSpotifyFeature.RECENT).removeSuffix(ForkSpotifyFeature.RECENT.key)
+        return tokenFile || prefKeys.any { it.startsWith(switch) }
     }
 }
 

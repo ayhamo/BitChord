@@ -38,6 +38,15 @@ import kotlinx.coroutines.withContext
 object ForkQueueChipsPhone {
 
     /**
+     * [attach]'s `busy` (the crossfade controller mid-transition, armed or blending), kept for the other
+     * fork queue edits that must wait for it too: Best Mix order and Restore refuse while it is true
+     * ("a mix is playing", best-mix.md rule 1, audit 2026-11-28). Null while the service is gone. Main thread.
+     */
+    @Volatile
+    var transitioning: (() -> Boolean)? = null
+        private set
+
+    /**
      * From `PlaybackService.onCreate`; [player] is read at each edit, since crossfade swaps the active player.
      * [busy] is crossfade mid-transition: the standby player holds a copy of the queue taken when the
      * transition armed and only appended rows are carried over at the handoff, so an edit then would come
@@ -47,6 +56,7 @@ object ForkQueueChipsPhone {
      * calls a mix off as the listener's pause does (playback.md "The queue during a mix" rule 5).
      */
     fun attach(player: () -> ExoPlayer?, busy: () -> Boolean, pause: () -> Unit) {
+        transitioning = busy
         // The Automix overview's Preview moves the playing song on the same active player, and its ■ pauses (ForkMixPicks).
         com.music.bitchord.playback.smart.ForkMixPicks.attach(seek = { ms -> player()?.seekTo(ms) }, pause = pause)
         ForkQueueChips.install { candidates, isCurrent ->
@@ -60,6 +70,7 @@ object ForkQueueChipsPhone {
 
     /** From `PlaybackService.onDestroy`. */
     fun detach() {
+        transitioning = null
         ForkQueueChips.install(null)
         com.music.bitchord.playback.smart.ForkMixPicks.attach(null, null)
     }

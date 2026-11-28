@@ -52,7 +52,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -86,9 +85,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -106,6 +103,7 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+import kotlinx.coroutines.delay
 
 /*
  * Fork: the Automix transition editor (spec/automix/editor.md §1-§8) in the shared mix popup, so the
@@ -278,9 +276,19 @@ internal object ForkEditorUi {
      * The pair whose Preview was started from the round play button (editor.md §14 rule 6): it shows ■ while the
      * preview plays toward the mix, as it does while the mix plays. Dropped by ■, and when the popup shows another
      * pair (the mix played and the song moved on, or the queue changed). Kept through a close, since the preview
-     * keeps playing toward the mix behind the closed popup.
+     * keeps playing toward the mix behind the closed popup. It is only a note of the press: whether ■ shows is
+     * worked out from the player each time ([previewButton]), and the note goes once that says the preview is over.
      */
     var previewing by mutableStateOf<String?>(null)
+
+    /** When [previewing] was pressed ([System.currentTimeMillis]), for [previewButton]'s wait on the seek. */
+    var previewPressedAt by mutableStateOf(0L)
+
+    /**
+     * Whether the player plays (or loads on its way to playing: a seek is not a pause, [forkPlaysOn]), set by
+     * NowPlayingScreen's fork state ([forkPlayerState]), which holds the popup. For [previewButton].
+     */
+    var playerPlays by mutableStateOf(false)
 
     /**
      * The popup closed: the drawing's tools start afresh next time (the extension's hide()). The replace question and a
@@ -410,8 +418,7 @@ private fun save(f: ForkV2EditorFeed.Planned, next: ForkV2MixOverride?) {
         ForkEditorUi.refused = null
         return
     }
-    next.engine = 3 // Automix v2 (override.schema.json "engine")
-    next.savedAt = System.currentTimeMillis()
+    // engine 3 and savedAt now: the store stamps both (ForkV2OverrideStore.write)
     ForkEditorUi.refused = ForkV2OverrideStore.put(f.fromId, f.toId, next)?.let { key to it }
 }
 
@@ -638,6 +645,13 @@ private class Zoom(val f0: Double, val f1: Double)
 internal fun editorSized(width: Float, height: Float): Boolean = width > 0f && height > 0f
 
 /**
+ * Where the round play button's left edge goes: centred on the window's middle [mid] and kept inside the picture as
+ * the length pill is ([chipLeft]). Zoomed in, the window's middle can be far off either edge, and the button followed
+ * it out of the picture while the pill stayed (audit 2026-11-28 area 3 #10).
+ */
+internal fun playButtonLeft(mid: Float, buttonWidth: Float, width: Float): Float = chipLeft(mid, buttonWidth, width)
+
+/**
  * Where the length pill's (once the bars chip's) left edge goes: centred on [mid], kept 2 px inside the picture. A picture
  * narrower than the chip (a first layout pass, a narrow window) centres it instead: the clamp's
  * range was empty there and `coerceIn` threw.
@@ -721,7 +735,44 @@ private fun startPreview(m: EditorModel, p: PreviewPlan, fromPlayButton: Boolean
     val at = p.atSec ?: return
     if (!p.can) return
     ForkMixPicks.seek?.invoke((at * 1000).roundToLong().coerceAtLeast(0L))
-    if (fromPlayButton) ForkEditorUi.previewing = m.pairKey
+    if (fromPlayButton) {
+        ForkEditorUi.previewing = m.pairKey
+        ForkEditorUi.previewPressedAt = System.currentTimeMillis()
+    }
+}
+
+/** How long after the play button's Preview ■ shows before the player's position has caught up with the seek. */
+internal const val PREVIEW_SEEK_WAIT_MS = 3_000L
+
+/** The play button's Preview as the player has it: whether it shows ■ ([stop]), and whether its note goes ([drop]). */
+internal data class PreviewButton(val stop: Boolean, val drop: Boolean)
+
+/**
+ * Whether the play button's Preview still plays toward the mix (editor.md §14 rule 6), worked out from the player
+ * rather than latched: ■ only while [pair] is the one [previewing] was pressed for, the player plays, and the playing
+ * song is between the Preview's start ([previewAtSec]) and the mix-out ([mixOutSec]). For [PREVIEW_SEEK_WAIT_MS]
+ * after the press ([sincePressMs]) the position may still be the one before the seek, so a playing player shows ■
+ * then. Otherwise the note is dropped: a transport pause, a seek back before the Preview, the mix reached.
+ *
+ * The latch it replaces showed ■ the next time the same pair came up after the mix played behind a closed popup, or
+ * after a seek back or a pause, and its first press paused the player (audit 2026-11-28 area 3 #1).
+ * [positionSec] is the planner's whole seconds ([ForkMixPicks.Planned.positionSec]), hence the second of slack.
+ */
+internal fun previewButton(
+    previewing: String?,
+    pair: String?,
+    playing: Boolean,
+    positionSec: Double,
+    previewAtSec: Double?,
+    mixOutSec: Double,
+    sincePressMs: Long,
+): PreviewButton {
+    if (previewing == null || pair == null || previewing != pair) return PreviewButton(stop = false, drop = false)
+    val inWindow = previewAtSec != null && !positionSec.isNaN() &&
+        positionSec >= floor(previewAtSec) - 1.0 && positionSec < mixOutSec
+    val waiting = sincePressMs in 0 until PREVIEW_SEEK_WAIT_MS
+    val stop = playing && (inWindow || waiting)
+    return PreviewButton(stop = stop, drop = !stop && !waiting)
 }
 
 /**
@@ -797,8 +848,23 @@ private fun EditorDecks(
     }
     val preview = previewPlan(m)
     val inProgress by PlayerSettings.smartMixInProgress.collectAsStateWithLifecycle()
-    // editor.md §14 rule 6: ■ while the mix plays, or while its Preview plays toward it
-    val stop = live || inProgress || ForkEditorUi.previewing == pairKey
+    // editor.md §14 rule 6: ■ while the mix plays, or while its Preview plays toward it ([previewButton]); a recomposition
+    // once the wait on the seek is over, in case nothing else moves then (a paused player)
+    val pressedAt = ForkEditorUi.previewPressedAt
+    var waitTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(pressedAt) {
+        val left = pressedAt + PREVIEW_SEEK_WAIT_MS - System.currentTimeMillis()
+        if (left > 0) {
+            delay(left + 50)
+            waitTick++
+        }
+    }
+    val sincePress = waitTick.let { System.currentTimeMillis() - pressedAt } // reads waitTick: recomposed when the wait ends
+    val previewNow = previewButton(
+        ForkEditorUi.previewing, pairKey, ForkEditorUi.playerPlays, positionSec, preview.atSec, plan.mixOutTrackTime, sincePress,
+    )
+    LaunchedEffect(previewNow.drop) { if (previewNow.drop && ForkEditorUi.previewing == pairKey) ForkEditorUi.previewing = null }
+    val stop = live || inProgress || previewNow.stop
     val density = LocalDensity.current
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -1020,25 +1086,31 @@ private fun EditorDecks(
         var pillWidth by remember { mutableIntStateOf(0) }
         var pillHeight by remember { mutableIntStateOf(0) }
         val windowFoot = with(density) { (EditorDecksHeight - WindowFootInset).toPx() }
-        EditorLengthPill(
-            m,
-            f,
-            Modifier
-                .offset {
-                    IntOffset(
-                        chipLeft(windowMid() * widthPx, pillWidth.toFloat(), widthPx).roundToInt(),
-                        (windowFoot - pillHeight / 2f).roundToInt(),
-                    )
-                }
-                .onSizeChanged {
-                    pillWidth = it.width
-                    pillHeight = it.height
-                },
-        )
+        // A chosen curve: the picture is for its points, and the pill and the play button (over the window's middle
+        // and its foot) are put away while it is, as they sat over A's and B's lanes and swallowed the presses that
+        // add, move or delete a point there (audit 2026-11-28 area 3 #2). "Done" brings them back.
+        val drawing = activeDrawKey(m) != null
+        if (!drawing) {
+            EditorLengthPill(
+                m,
+                f,
+                Modifier
+                    .offset {
+                        IntOffset(
+                            chipLeft(windowMid() * widthPx, pillWidth.toFloat(), widthPx).roundToInt(),
+                            (windowFoot - pillHeight / 2f).roundToInt(),
+                        )
+                    }
+                    .onSizeChanged {
+                        pillWidth = it.width
+                        pillHeight = it.height
+                    },
+            )
+        }
         // editor.md §14 rule 6: Spotify's rounded play button centred on the window, between the two waveforms;
         // Preview where the overview has one (an editable plan), ■ pausing the player while the mix or its Preview
         // plays
-        if (m.editable) {
+        if (m.editable && !drawing) {
             val rw = with(density) { (PlayButtonWidth / 2).toPx() }
             val r = with(density) { (PlayButtonHeight / 2).toPx() }
             val mid = with(density) { (EditorDecksHeight / 2).toPx() }
@@ -1053,7 +1125,9 @@ private fun EditorDecks(
                         startPreview(model, preview, fromPlayButton = true)
                     }
                 },
-                modifier = Modifier.offset { IntOffset((windowMid() * widthPx - rw).roundToInt(), (mid - r).roundToInt()) },
+                // kept inside the picture as the pill is: zoomed in, the window's middle can be off either edge
+                // (audit 2026-11-28 area 3 #10)
+                modifier = Modifier.offset { IntOffset(playButtonLeft(windowMid() * widthPx, 2 * rw, widthPx).roundToInt(), (mid - r).roundToInt()) },
             )
         }
     }

@@ -39,7 +39,9 @@ internal object ForkSingleInstance {
         class Primary internal constructor(
             private val channel: FileChannel,
             private val lock: FileLock,
-            private val server: ServerSocket,
+            @Volatile private var server: ServerSocket,
+            private val dir: Path,
+            private val onShow: () -> Unit,
         ) : Claim, AutoCloseable {
             val port: Int get() = server.localPort
 
@@ -51,6 +53,19 @@ internal object ForkSingleInstance {
              */
             fun stopAnswering() {
                 runCatching { server.close() }
+            }
+
+            /**
+             * Answers later starts again, on a new port and key, after [stopAnswering] when this
+             * process is not quitting after all: the reset's restart (ForkSettingsReset.relaunch)
+             * lets go before it starts the new process, and when that start fails this window stays.
+             * Without this a later start found no answer, waited for a lock this process still
+             * held, and exited, so BitChord.exe did nothing until this one was quit (audit 2026-11-28).
+             */
+            @Synchronized
+            fun resumeAnswering() {
+                if (!server.isClosed) return
+                server = openServer(dir, onShow)
             }
 
             override fun close() {
@@ -81,13 +96,19 @@ internal object ForkSingleInstance {
         held?.stopAnswering()
     }
 
+    /** Undoes [release] when the quit it was for does not happen (see [Claim.Primary.resumeAnswering]). */
+    fun resume() {
+        runCatching { held?.resumeAnswering() }
+            .onFailure { DesktopTrackLog.log("Single instance: not answering again (${it.javaClass.simpleName}: ${it.message})") }
+    }
+
     /**
      * First thing in `main`, before anything reads a setting: ends the process when another
      * BitChord already runs on this data folder, after asking it to show its window.
      */
     fun claimOrExit() {
         if (System.getProperty("bitchord.singleInstance") == "false") return
-        val claim = runCatching { claim(folder(), onShow = DesktopWindowVisibility::show) }
+        val claim = runCatching { claim(folder(), onShow = DesktopWindowVisibility::show, waitMs = handoverWaitMs(System.getenv(RESTART_ENV))) }
             .onFailure { DesktopTrackLog.log("Single instance: not checked (${it.javaClass.simpleName}: ${it.message})") }
             .getOrNull() ?: return
         when (claim) {
@@ -122,6 +143,18 @@ internal object ForkSingleInstance {
                 return Claim.Secondary(handedOver = waited is Waited.Answered)
             }
         }
+        val server = try {
+            openServer(dir, onShow)
+        } catch (e: Exception) {
+            runCatching { lock.release() }
+            runCatching { channel.close() }
+            throw e
+        }
+        return Claim.Primary(channel, lock, server, dir, onShow)
+    }
+
+    /** Listens on a new loopback port with a new key, both written to [dir]'s port file. */
+    private fun openServer(dir: Path, onShow: () -> Unit): ServerSocket {
         val server = ServerSocket()
         try {
             server.bind(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 4)
@@ -139,12 +172,18 @@ internal object ForkSingleInstance {
             listen(server, key, onShow)
         } catch (e: Exception) {
             runCatching { server.close() }
-            runCatching { lock.release() }
-            runCatching { channel.close() }
             throw e
         }
-        return Claim.Primary(channel, lock, server)
+        return server
     }
+
+    /**
+     * How long a start waits for a taken folder: [RESTART_WAIT_MS] when the reset's restart started
+     * it ([RESTART_ENV] is "1"), else [HANDOVER_WAIT_MS]. The old process lets go of its lock only
+     * once its shutdown hooks have written the queue and settings and the engine has stopped, which
+     * can take longer than 8 s on a slow disk; a restart that gave up then left no BitChord running.
+     */
+    internal fun handoverWaitMs(restartFlag: String?): Long = if (restartFlag == "1") RESTART_WAIT_MS else HANDOVER_WAIT_MS
 
     private fun listen(server: ServerSocket, key: String, onShow: () -> Unit) {
         thread(name = "BitChord single instance", isDaemon = true) {
@@ -257,7 +296,11 @@ internal object ForkSingleInstance {
     private const val PORT_FILE = "instance.port"
     private const val SHOW = "SHOW"
     private const val OK = "OK"
-    private const val HANDOVER_WAIT_MS = 8_000L
+    internal const val HANDOVER_WAIT_MS = 8_000L
+    internal const val RESTART_WAIT_MS = 45_000L
+
+    /** Set to "1" by ForkSettingsReset.relaunch on the process it starts. */
+    internal const val RESTART_ENV = "BITCHORD_FORK_RESTART"
     private const val FIRST_PAUSE_MS = 100L
     private const val MAX_PAUSE_MS = 500L
     /** "SHOW " and a 32-digit key, with room to spare. */

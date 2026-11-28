@@ -551,6 +551,7 @@ object ListeningStats {
             }
         }
     }
+    internal suspend fun forkMergeMonths(changes: Map<String, (StoredBucket) -> StoredBucket>): Set<String> = if (!ready) emptySet() else writeLock.withLock { synchronized(lock) { com.music.bitchord.fork.ForkStatsMonths.merge(directory, changes, { k -> open?.takeIf { it.key == k }?.snapshot() ?: read(k) }, { json.encodeToString(StoredBucket.serializer(), it) }) { k, b -> if (open?.key == k) { open = OpenBucket.of(k, b); dirty = true } }.also { version++; cached = null } } } // fork: Spotify plays added to their months only (audit 2026-11-28 #1)
 
     // ── Shapes ──────────────────────────────────────────────────────────────
 

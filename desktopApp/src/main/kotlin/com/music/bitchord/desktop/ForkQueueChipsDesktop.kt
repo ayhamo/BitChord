@@ -27,11 +27,22 @@ import kotlinx.coroutines.withContext
 internal object ForkQueueChipsDesktop {
 
     /**
+     * [install]'s `blending` (the engine's `forkMixing`: a blend running or past its display switch, or a
+     * loop mix's decks spliced in), kept for the other fork queue edits that must wait for it too: Best
+     * Mix order and Restore refuse while it is true ("a mix is playing", best-mix.md rule 1, audit
+     * 2026-11-28). Null until the window installs it.
+     */
+    @Volatile
+    var blending: (() -> Boolean)? = null
+        private set
+
+    /**
      * [blending] is the engine mid-transition: removing the row being blended into would leave
      * `DesktopQueue.afterHandoffTo` without a match, so the queue would stay on the old song while
      * the new one plays. The tap is refused then.
      */
     fun install(queue: () -> DesktopQueue, setQueue: (DesktopQueue) -> Unit, repeatAll: () -> Boolean, blending: () -> Boolean) {
+        this.blending = blending
         ForkQueueChips.install { candidates, isCurrent ->
             withContext(Dispatchers.Main) {
                 if (!isCurrent() || blending()) return@withContext false

@@ -81,7 +81,6 @@ import bitchord.desktopapp.generated.resources.logo
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.Song
-import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.desktop.forkicons.DesktopIcons
 import com.music.bitchord.ui.player.FullArtworkBlurBackdrop
@@ -121,6 +120,7 @@ internal fun ForkPipWindow(controller: ForkPipController, session: ForkPipSessio
     val raise by controller.raise.collectAsState()
     val engine by session.engine.collectAsState()
     var spaceHeld by remember { mutableStateOf(false) }
+    val escape = remember { ForkPipEscape() }
     val initial = remember { ForkPipGeometry.restore(preferences.bounds, ForkPipGeometry.screens()) }
     val state = rememberWindowState(
         position = WindowPosition.Absolute(initial.x.dp, initial.y.dp),
@@ -158,7 +158,9 @@ internal fun ForkPipWindow(controller: ForkPipController, session: ForkPipSessio
         alwaysOnTop = preferences.pinned && pinSupported,
         onPreviewKeyEvent = { event ->
             when {
-                event.type == KeyEventType.KeyDown && event.key == Key.Escape -> { controller.restore(); true }
+                // Restored on the release: on the press, main came up and got the release, and its
+                // own Escape (DesktopFrame acts on KeyUp) closed the side column, sheet or full screen.
+                event.key == Key.Escape -> { if (escape.onKey(event.type)) controller.restore(); true }
                 event.key == Key.Spacebar -> {
                     if (event.type == KeyEventType.KeyUp) {
                         spaceHeld = false
@@ -178,7 +180,7 @@ internal fun ForkPipWindow(controller: ForkPipController, session: ForkPipSessio
         DisposableEffect(native) {
             updatePipMinimumSize(native, density)
             val listener = object : WindowAdapter() {
-                override fun windowLostFocus(event: WindowEvent) { spaceHeld = false }
+                override fun windowLostFocus(event: WindowEvent) { spaceHeld = false; escape.reset() }
             }
             native.addWindowFocusListener(listener)
             onDispose {
@@ -310,11 +312,11 @@ internal fun ForkPipUi(
         val layout = ForkPipLayout.at(maxWidth.value, maxHeight.value)
         val url = state.song?.thumbnailUrl
         val art by produceState<ImageBitmap?>(null, url) {
-            value = if (url == null) null else withContext(Dispatchers.IO) { DesktopArtworkCache.load(url.artworkAt(CARD_ART_PX)) }
+            value = if (url == null) null else withContext(Dispatchers.IO) { ForkArtworkSource.load(url, CARD_ART_PX) /* a converted video's sddefault may not exist */ }
         }
         // Reduce dynamic blur asks for no blur pass at all, not a hidden one.
         if (!reduceBlur) {
-            FullArtworkBlurBackdrop(rememberFullArtworkBlurImage(url, CARD_ART_PX, prepare = true), Modifier.fillMaxSize())
+            FullArtworkBlurBackdrop(rememberFullArtworkBlurImage(url, ForkArtworkSource.BLUR_PX, prepare = true), Modifier.fillMaxSize())
         }
         CompositionLocalProvider(
             LocalContentColor provides Color.White,
@@ -438,7 +440,12 @@ private fun PipAction(label: String, icon: ImageVector, onClick: () -> Unit, sel
 private fun PipProgress(state: ForkPipState, positionMs: () -> Long, onSeek: (Long) -> Unit) {
     var drag by remember(state.song?.videoId) { mutableStateOf<Float?>(null) }
     val duration = state.durationMs.coerceAtLeast(0)
-    val value = drag ?: if (duration > 0) (positionMs().toDouble() / duration).toFloat().coerceIn(0f, 1f) else 0f
+    // The playhead moves every frame while playing; the bar and the 1 s clock need it four times a
+    // second, so only a new quarter-second recomposes this row (audit area 1, item 13). The lyric
+    // keeps the per-frame reading through its own derivedStateOf.
+    val latestPosition by rememberUpdatedState(positionMs)
+    val shownMs by remember { derivedStateOf { latestPosition() / PIP_PROGRESS_STEP_MS * PIP_PROGRESS_STEP_MS } }
+    val value = drag ?: if (duration > 0) (shownMs.toDouble() / duration).toFloat().coerceIn(0f, 1f) else 0f
     Row(Modifier.fillMaxWidth().height(20.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(pipTime((value * duration).toLong()), fontSize = 9.sp, color = Color.White.copy(alpha = .6f), modifier = Modifier.width(34.dp))
         val currentTrack by rememberUpdatedState(state.song?.videoId)
@@ -468,6 +475,28 @@ private fun PipProgress(state: ForkPipState, positionMs: () -> Long, onSeek: (Lo
         Text(pipTime(duration), fontSize = 9.sp, color = Color.White.copy(alpha = .6f), modifier = Modifier.width(34.dp).padding(start = 6.dp))
     }
 }
+
+/**
+ * Escape returns to the main window on its release, not its press (audit area 1, item 4): Revived
+ * restores on the press, and the release then reached our main window, whose DesktopFrame handles
+ * Escape on KeyUp and closed whatever was open there. The press is consumed here and remembered, so
+ * only a press that began in this window restores it.
+ */
+internal class ForkPipEscape {
+    private var pressed = false
+
+    /** True when this event should bring the main window back. */
+    fun onKey(type: KeyEventType): Boolean = when (type) {
+        KeyEventType.KeyDown -> { pressed = true; false }
+        KeyEventType.KeyUp -> pressed.also { pressed = false }
+        else -> false
+    }
+
+    /** The window lost focus mid-press; its release goes elsewhere. */
+    fun reset() { pressed = false }
+}
+
+private const val PIP_PROGRESS_STEP_MS = 250L
 
 private fun pipTime(ms: Long) = "${ms.coerceAtLeast(0) / 60000}:${((ms.coerceAtLeast(0) / 1000) % 60).toString().padStart(2, '0')}"
 

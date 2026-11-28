@@ -56,6 +56,29 @@ internal object ForkWindowState {
         return Bounds(x, y, width, height)
     }
 
+    /**
+     * [window] as it may stand on the screen holding most of it: unchanged (the same instance) when
+     * it fits that screen's usable area, else shrunk to it and moved onto it. Never below
+     * [minWidth] x [minHeight], the window's own minimum, so a screen smaller than that is no
+     * reason to resize it again and again.
+     *
+     * Why: a resize from outside (Win32 `SetWindowPos`, Windows snap, a tool) was followed but never
+     * checked. In the 2026-11-28 PC check one came out 1462 px tall on a 1440 px screen, stayed that
+     * tall through later resizes, and was saved as `fork_window_height` 1170, so every start opened
+     * at the screen's full height. [track] corrects such a window at once and saves only this.
+     */
+    internal fun fit(window: Bounds, screens: List<Bounds>, minWidth: Int = 0, minHeight: Int = 0): Bounds {
+        if (screens.isEmpty() || window.width <= 0 || window.height <= 0) return window
+        val screen = screens.maxBy { overlap(window, it) }.takeIf { overlap(window, it) > 0 } ?: screens.first()
+        if (window.width <= screen.width && window.height <= screen.height) return window
+        val width = window.width.coerceAtMost(screen.width).coerceAtLeast(minWidth)
+        val height = window.height.coerceAtMost(screen.height).coerceAtLeast(minHeight)
+        if (width == window.width && height == window.height) return window
+        val x = if (width == window.width) window.x else window.x.coerceIn(screen.x, maxOf(screen.x, screen.right - width))
+        val y = if (height == window.height) window.y else window.y.coerceIn(screen.y, maxOf(screen.y, screen.bottom - height))
+        return Bounds(x, y, width, height)
+    }
+
     private fun intersection(a: Bounds, b: Bounds): Bounds? {
         val left = maxOf(a.x, b.x)
         val top = maxOf(a.y, b.y)
@@ -121,9 +144,33 @@ internal object ForkWindowState {
         val timer = javax.swing.Timer(SAVE_DELAY_MS) { save(window) }.apply { isRepeats = false }
         window.addComponentListener(object : ComponentAdapter() {
             override fun componentMoved(e: ComponentEvent) = timer.restart()
-            override fun componentResized(e: ComponentEvent) = timer.restart()
+            override fun componentResized(e: ComponentEvent) {
+                // After the resize has been handled (Compose reads the new size from it too).
+                java.awt.EventQueue.invokeLater { keepOnScreen(window) }
+                timer.restart()
+            }
         })
         window.addWindowStateListener { timer.restart() }
+    }
+
+    /** Whether [window] floats: shown, not minimized, maximized or filling the screen for the player. */
+    private fun floating(window: Frame): Boolean {
+        val state = window.extendedState
+        if (state and Frame.ICONIFIED != 0 || !window.isShowing) return false
+        if (DesktopWindowMode.fullScreen.value || DesktopWindowsFrame.fullscreenActive) return false
+        return !(DesktopWindowMode.maximized.value || state and Frame.MAXIMIZED_BOTH == Frame.MAXIMIZED_BOTH)
+    }
+
+    /**
+     * A floating window taller or wider than its screen's usable area is brought back to it
+     * ([fit]); any other size, whoever set it, is left exactly as it is.
+     */
+    private fun keepOnScreen(window: Frame) {
+        if (!floating(window)) return
+        val now = Bounds(window.x, window.y, window.width, window.height)
+        val min = window.minimumSize
+        val fitted = fit(now, screens(), min?.width ?: 0, min?.height ?: 0)
+        if (fitted !== now) window.setBounds(fitted.x, fitted.y, fitted.width, fitted.height)
     }
 
     private fun save(window: Frame) {
@@ -134,10 +181,12 @@ internal object ForkWindowState {
         val p = persistence()
         p.saveBoolean(KEY_MAXIMIZED, maximized)
         if (maximized) return
-        p.saveInt(KEY_X, window.x)
-        p.saveInt(KEY_Y, window.y)
-        p.saveInt(KEY_WIDTH, window.width)
-        p.saveInt(KEY_HEIGHT, window.height)
+        // Never more than the screen's usable area, even if the window has not been corrected yet.
+        val bounds = fit(Bounds(window.x, window.y, window.width, window.height), screens())
+        p.saveInt(KEY_X, bounds.x)
+        p.saveInt(KEY_Y, bounds.y)
+        p.saveInt(KEY_WIDTH, bounds.width)
+        p.saveInt(KEY_HEIGHT, bounds.height)
     }
 
     private const val SAVE_DELAY_MS = 400

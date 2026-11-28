@@ -1,6 +1,6 @@
 package com.music.bitchord.desktop
 
-import com.music.bitchord.desktop.forkicons.DesktopIcons
+import com.music.bitchord.desktop.forkicons.DesktopIcons // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
 import com.music.bitchord.ui.replay.ReplayCreditCard
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -356,7 +356,7 @@ private fun EmptyReplay(period: DesktopReplayPeriod) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(
-            DesktopIcons.Status.Schedule,
+            DesktopIcons.Status.Schedule, // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
             contentDescription = null,
             tint = Color.White.copy(alpha = 0.4f),
             modifier = Modifier.size(44.dp),

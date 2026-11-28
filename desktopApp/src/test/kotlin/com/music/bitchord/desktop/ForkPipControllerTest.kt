@@ -1,5 +1,6 @@
 package com.music.bitchord.desktop
 
+import androidx.compose.ui.input.key.KeyEventType
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -62,5 +63,17 @@ class ForkPipControllerTest {
         controller.windowReady(old); controller.close(old); controller.failed(old)
         assertTrue(controller.open.value); assertEquals(0, hides)
         controller.windowReady(latest); assertEquals(1, hides)
+    }
+
+    /** Fork (audit area 1, item 4): Escape restores main on its release, and only a press begun here. */
+    @Test fun `escape restores on the release of a press begun in the mini window`() {
+        val escape = ForkPipEscape()
+        assertFalse(escape.onKey(KeyEventType.KeyDown))
+        assertFalse(escape.onKey(KeyEventType.KeyDown)) // OS repeat
+        assertTrue(escape.onKey(KeyEventType.KeyUp))
+        assertFalse(escape.onKey(KeyEventType.KeyUp)) // a release with no press here
+        escape.onKey(KeyEventType.KeyDown)
+        escape.reset() // focus went elsewhere mid-press
+        assertFalse(escape.onKey(KeyEventType.KeyUp))
     }
 }

@@ -99,7 +99,8 @@ internal object ForkV2Ride {
     }
 
     private fun aimSpeed(player: ExoPlayer, speed: Float) {
-        if (needsSpeed(player.playbackParameters.speed, speed)) player.setPlaybackSpeed(speed)
+        // an output at 1x only isn't fought every tick: the blend plays on at 1x (ForkSpeedOutput)
+        if (needsSpeed(player.playbackParameters.speed, speed)) ForkSpeedOutput.aim(player, speed)
     }
 
     /** Whether a player at [current] must be set to [wanted] (a glide's step), within [SPEED_EPSILON]. */

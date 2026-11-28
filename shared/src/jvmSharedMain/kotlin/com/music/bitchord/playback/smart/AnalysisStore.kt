@@ -92,6 +92,8 @@ class AnalysisStore(
             // and re-earned rather than migrated.
             require(stored.version == SCHEMA_VERSION) { "schema ${stored.version}" }
             require(stored.forkBeatSpans == ForkBeatSpans.VERSION) { "beats from the model windows (fork ${stored.forkBeatSpans})" } // fork: re-earned with ForkBeatSpans
+            require(!com.music.bitchord.playback.smart.automixv2.ForkAppleAnalysisStore.staleAnalysis(trackId)) { "made by an older Apple analysis (apple-analysis.md 5.8)" } // fork: Apple-made analyses redone once under +apple2
+            require(stored.forkKeyStrength == ForkKeyStrength.VERSION) { "key confidence as a score gap (fork ${stored.forkKeyStrength})" } // fork: re-earned with r (ForkKeyStrength)
             stored.toAnalysis(trackId)
         }
             .onFailure {
@@ -206,6 +208,7 @@ class AnalysisStore(
         val levelWindows: List<StoredCurve> = emptyList(),
         val forkKeyText: Boolean = false, // fork: saved since the analyser's ♯/♭ reach Kotlin whole (analysis_jni.cpp AppendString)
         val forkBeatSpans: Int = 0, // fork: ForkBeatSpans.VERSION the beats were tracked with; 0: the model windows' seamed beats
+        val forkKeyStrength: Int = 0, // fork: ForkKeyStrength.VERSION of keyConfidence; 0: the native score gap
     ) {
         fun toAnalysis(trackId: String) = TrackAnalysis(
             status = TrackAnalysis.STATUS_READY,
@@ -251,6 +254,7 @@ class AnalysisStore(
                 keyConfidence = analysis.keyConfidence,
                 forkKeyText = true, // fork
                 forkBeatSpans = ForkBeatSpans.VERSION, // fork
+                forkKeyStrength = ForkKeyStrength.VERSION, // fork
                 audibleStartTime = analysis.audibleStartTime,
                 pickupTime = analysis.pickupTime,
                 introEndTime = analysis.introEndTime,

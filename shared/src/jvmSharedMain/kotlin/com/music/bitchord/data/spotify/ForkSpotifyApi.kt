@@ -2,6 +2,7 @@ package com.music.bitchord.data.spotify
 
 import com.music.bitchord.data.Http
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -30,6 +31,18 @@ sealed class ForkSpotifyError(message: String) : IOException(message) {
     class Forbidden(why: String) : ForkSpotifyError("refused: $why")
 
     class Unavailable(val code: Int, why: String) : ForkSpotifyError("HTTP $code: $why")
+
+    /**
+     * The YouTube Music account (or brand channel) signed in now isn't the one the likes' or playlists' state was made
+     * in (audit 2026-11-28 #6): running would mark every copy deleted, send that account's likes to Spotify and put new
+     * copies in the wrong library. Not a failure of Spotify's, so the guard doesn't count it.
+     */
+    class OtherYouTubeAccount : ForkSpotifyError(OTHER_YT_ACCOUNT)
+
+    companion object {
+        const val OTHER_YT_ACCOUNT = "signed in to another YouTube Music account or channel than this was set up in: " +
+            "switch back, or turn it off and on to start over in this one"
+    }
 }
 
 /** One HTTP answer, as much of it as the API layer reads. */
@@ -97,13 +110,30 @@ class ForkSpotifyApi(
     @Volatile var quietUntil = 0L
         private set
 
-    /** The code from the redirect, swapped for tokens; returns the account they're for (GET /me). */
+    /**
+     * The code from the redirect, swapped for tokens; returns the account they're for (GET /me).
+     *
+     * The new tokens are kept only once `/me` has answered (audit 2026-11-28 #7): when it fails (the network, or a 403
+     * for an account that isn't on the developer app's user list) the store goes back to what it held before, so the
+     * app is never "connected" with no account id, and [ForkSpotifySync.finishConnect]'s account-change check, which
+     * needs that id, can't be skipped while another account's state runs on these tokens.
+     */
     suspend fun exchange(clientId: String, code: String, verifier: String, redirect: String = ForkSpotifyOAuth.REDIRECT_URI): ForkSpotifyProfile {
         val t = tokenCall(ForkSpotifyOAuth.codeForm(clientId, code, verifier, redirect), keepRefresh = null)
+        val before = Triple(store.loadTokens(), store.clientId, store.revoked)
         store.clientId = clientId.trim()
         store.revoked = false
         store.saveTokens(t)
-        return me()
+        return try {
+            me()
+        } catch (e: Throwable) {
+            withContext(NonCancellable) {
+                store.saveTokens(before.first)
+                store.clientId = before.second
+                store.revoked = before.third
+            }
+            throw e
+        }
     }
 
     /** The connected account. */
@@ -115,8 +145,12 @@ class ForkSpotifyApi(
         val t = store.loadTokens() ?: throw ForkSpotifyError.NotConnected()
         if (!force && t.expiresAt > now()) return t.access
         val refresh = t.refresh ?: run { store.revoked = true; throw ForkSpotifyError.Revoked("no refresh token") }
-        val fresh = tokenCall(ForkSpotifyOAuth.refreshForm(store.clientId, refresh), keepRefresh = refresh)
-        store.saveTokens(fresh)
+        // Not cancellable once sent (audit 2026-11-28 #8): Spotify may rotate the refresh token in its answer and retire
+        // the old one, so a worker stopped mid-POST that dropped the answer would leave only a dead token behind
+        // (`invalid_grant` at the next refresh, the listener reconnecting).
+        val fresh = withContext(NonCancellable) {
+            tokenCall(ForkSpotifyOAuth.refreshForm(store.clientId, refresh), keepRefresh = refresh).also(store::saveTokens)
+        }
         fresh.access
     }
 

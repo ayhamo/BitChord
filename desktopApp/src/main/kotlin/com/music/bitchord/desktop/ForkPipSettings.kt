@@ -28,10 +28,10 @@ internal data class ForkPipPreferences(
  * UI thread for each made the drag stutter. A shutdown hook writes what is still pending.
  */
 internal object ForkPipSettings {
-    private const val KEY_ON_CLOSE = "pip_on_close"
-    private const val KEY_LYRICS = "pip_lyrics"
-    private const val KEY_PINNED = "pip_pinned"
-    private const val KEY_BOUNDS = "pip_bounds"
+    internal const val KEY_ON_CLOSE = "pip_on_close"
+    internal const val KEY_LYRICS = "pip_lyrics"
+    internal const val KEY_PINNED = "pip_pinned"
+    internal const val KEY_BOUNDS = "pip_bounds"
 
     const val ON_CLOSE_TITLE = "Switch to picture in picture when closing"
     const val ON_CLOSE_SUBTITLE = "With Keep playing when closed on, closing the window opens the mini player while music continues"

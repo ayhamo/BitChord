@@ -67,7 +67,32 @@ internal object ForkNewFeed {
     val state = MutableStateFlow<UiState<List<HomeShelf>>>(UiState.Loading)
     val listState = LazyListState()
 
+    /** Whether YouTube was on when [state] was made; null before the first load and after [evict]. */
+    @Volatile
+    var loadedWith: Boolean? = null
+        private set
+
+    /**
+     * Whether the page must load (again): on its first visit, after a failure, on Try again, and when
+     * YouTube was switched on or off since the feed was made. That last one is the 2026-11-28 audit's:
+     * keyed on the switch, the effect ran, but a Success feed was kept, so YouTube's shelves stayed
+     * after YouTube was disabled.
+     */
+    internal fun needsLoad(reloads: Int, state: UiState<*>, loadedWith: Boolean?, youtubeEnabled: Boolean): Boolean =
+        reloads > 0 || state !is UiState.Success || loadedWith != youtubeEnabled
+
+    /** What the page draws: never a feed made under the other YouTube switch, even for the frame before the reload. */
+    internal fun shown(state: UiState<List<HomeShelf>>, loadedWith: Boolean?, youtubeEnabled: Boolean): UiState<List<HomeShelf>> =
+        if (state is UiState.Success && loadedWith != youtubeEnabled) UiState.Loading else state
+
+    /** Dropped under memory pressure (ForkPageMemoryWatch); the next visit loads it again. */
+    fun evict() {
+        loadedWith = null
+        state.value = UiState.Loading
+    }
+
     suspend fun load(youtubeEnabled: Boolean) {
+        loadedWith = youtubeEnabled
         if (!youtubeEnabled) {
             state.value = UiState.Error("YouTube Music is disabled")
             return
@@ -101,10 +126,11 @@ internal fun ForkNewPageHost(
     onSongMenu: (ShelfItem) -> Unit,
     onOpenMore: (HomeShelf) -> Unit,
 ) {
-    val state by ForkNewFeed.state.collectAsState()
+    val loaded by ForkNewFeed.state.collectAsState()
+    val state = ForkNewFeed.shown(loaded, ForkNewFeed.loadedWith, youtubeEnabled)
     var reloads by remember { mutableIntStateOf(0) }
     LaunchedEffect(reloads, youtubeEnabled) {
-        if (reloads > 0 || ForkNewFeed.state.value !is UiState.Success) ForkNewFeed.load(youtubeEnabled)
+        if (ForkNewFeed.needsLoad(reloads, ForkNewFeed.state.value, ForkNewFeed.loadedWith, youtubeEnabled)) ForkNewFeed.load(youtubeEnabled)
     }
     ForkCardMenuHost { cardMenu ->
         ForkScrollbarBox(ForkNewFeed.listState, Modifier.fillMaxSize().forkScrollFade(ForkNewFeed.listState), contentPadding) {

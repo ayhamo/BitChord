@@ -24,26 +24,41 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * signed-in listener's "Mixed for you" feed (`YtMusicRepository.mixedForYouKeyed`, the phone's
  * `MainViewModel.loadMixes` source).
  *
- * As Revived's, the feed is keyed by who is listening ([identity]: signed-in state, account and
- * session revision), so another profile's personal mixes are never shown after an account switch;
- * a visit with the same listener keeps what was loaded. Held in this object so `DesktopApp` gains
- * one line, not the state and its effect.
+ * As Revived's, the feed is keyed by who is listening ([listener]: account and brand/profile
+ * channel) and the session revision, so another account's or channel's personal mixes are never
+ * shown after a switch; a visit with the same listener keeps what was loaded. Held in this object so
+ * `DesktopApp` gains one line, not the state and its effect.
  */
 internal object ForkRadioFeed {
     val state = MutableStateFlow<UiState<List<KeyedMix>>>(UiState.Loading)
     val listState = LazyListState()
     private var loadedFor: String? = null
+
+    /** Whose feed [state] holds (the [load] listener), or null; read by [shown]. */
+    @Volatile
+    var stateFor: String? = null
+        private set
     val reloads = MutableStateFlow(0)
 
-    suspend fun load(signedIn: Boolean, identity: String) {
+    /**
+     * What the page draws for [listener]: Loading unless [state] was made for that listener. The
+     * effect that reloads runs after the first frame, so an account switch used to draw the previous
+     * account's personal mixes for one frame (audit 2026-11-28).
+     */
+    internal fun <T> shown(state: UiState<T>, stateFor: String?, listener: String): UiState<T> =
+        if (state is UiState.Loading || stateFor == listener) state else UiState.Loading
+
+    suspend fun load(signedIn: Boolean, listener: String, revision: Int) {
         if (!signedIn) {
             loadedFor = null
+            stateFor = null
             state.value = UiState.Loading
             return
         }
-        val key = "$identity/${reloads.value}"
+        val key = "$listener/$revision/${reloads.value}"
         if (loadedFor == key && state.value is UiState.Success) return
         loadedFor = key
+        stateFor = listener
         state.value = UiState.Loading
         YtMusicRepository.mixedForYouKeyed().fold(
             onSuccess = { state.value = UiState.Success(it) },
@@ -63,14 +78,16 @@ internal object ForkRadioFeed {
 @Composable
 internal fun ForkRadioPageHost(
     signedIn: Boolean,
-    identity: String,
+    listener: String,
+    revision: Int,
     contentPadding: PaddingValues,
     onItemClick: (ShelfItem) -> Unit,
     onSignIn: () -> Unit,
 ) {
-    val state by ForkRadioFeed.state.collectAsState()
+    val loaded by ForkRadioFeed.state.collectAsState()
+    val state = ForkRadioFeed.shown(loaded, ForkRadioFeed.stateFor, listener)
     val reloads by ForkRadioFeed.reloads.collectAsState()
-    LaunchedEffect(signedIn, identity, reloads) { ForkRadioFeed.load(signedIn, identity) }
+    LaunchedEffect(signedIn, listener, revision, reloads) { ForkRadioFeed.load(signedIn, listener, revision) }
     ForkCardMenuHost { cardMenu ->
         ForkScrollbarBox(ForkRadioFeed.listState, Modifier.fillMaxSize().forkScrollFade(ForkRadioFeed.listState), contentPadding) {
             MixesScreen(

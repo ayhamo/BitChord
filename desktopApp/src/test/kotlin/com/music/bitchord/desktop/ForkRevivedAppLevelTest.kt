@@ -124,6 +124,40 @@ class ForkRevivedAppLevelTest {
     }
 
     @Test
+    fun `a record plays from its own files what the downloads list lost`() {
+        val downloads = listOf(song("a"))
+        val files = mapOf("b" to "/music/b.m4a", "c" to "/music/c.m4a", "a" to "/music/a-other.m4a")
+        val played = forkRecordSongs(listOf("a", "b", "c", "d"), downloads, files) { id, path -> if (id == "c") null else song(id).copy(localPath = path) }
+        // "a" from the list as before, "b" from its file, "c" gone from disk, "d" never downloaded.
+        assertEquals(listOf("a", "b"), played.map { it.videoId })
+        assertEquals(null, played[0].localPath)
+        assertEquals("/music/b.m4a", played[1].localPath)
+    }
+
+    @Test
+    fun `a song made from a record's file keeps the track's id and plays the file`() {
+        val file = File(temp, "Artist Name - Track Title.m4a").apply { writeBytes(ByteArray(64)) }
+        val made = assertNotNull(forkSongFromRecordFile("vid123", file.path, artwork = { null }))
+        assertEquals("vid123", made.videoId)
+        assertEquals("Track Title", made.title)
+        assertEquals("Artist Name", made.artist)
+        assertEquals(file.toPath().toAbsolutePath().normalize().toString(), made.localPath)
+        assertEquals(null, forkSongFromRecordFile("gone", File(temp, "missing.m4a").path, artwork = { null }))
+    }
+
+    @Test
+    fun `the Playlists tab follows the page's search and sort`() {
+        fun record(id: String, title: String, subtitle: String = "") = ForkPlaylistSync.Record(id, title, subtitle, null, listOf("v"))
+        val newestFirst = listOf(record("VL1", "beta mix", "Owner"), record("VL2", "Alpha", "Some Artist"), record("VL3", "gamma"))
+        assertEquals(listOf("VL1", "VL2", "VL3"), forkFilterRecords(newestFirst, "", DesktopLibrarySort.DATE_ADDED).map { it.id })
+        assertEquals(listOf("VL2", "VL1", "VL3"), forkFilterRecords(newestFirst, "", DesktopLibrarySort.TITLE_ASC).map { it.id })
+        assertEquals(listOf("VL3", "VL1", "VL2"), forkFilterRecords(newestFirst, "", DesktopLibrarySort.TITLE_DESC).map { it.id })
+        assertEquals(listOf("VL1"), forkFilterRecords(newestFirst, "MIX", DesktopLibrarySort.TITLE_ASC).map { it.id })
+        assertEquals(listOf("VL2"), forkFilterRecords(newestFirst, "some artist", DesktopLibrarySort.DATE_ADDED).map { it.id })
+        assertTrue(forkFilterRecords(newestFirst, "nothing", DesktopLibrarySort.DATE_ADDED).isEmpty())
+    }
+
+    @Test
     fun `Playlists sits between Songs and Artists and the others keep their indices`() {
         val withPlaylists = ForkDownloadsTabs.order(true)
         assertEquals(listOf("Songs", "Playlists", "Artists", "Albums"), withPlaylists.map { it.second })

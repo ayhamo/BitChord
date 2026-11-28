@@ -236,15 +236,15 @@ fun HomeScreen(
                         recentlyPlayedSkeleton()
                     }
                     forkHomeFeed(forkHome, state.data, onRetry) { list, keyPrefix -> itemsIndexedShelves( // fork: per ForkHome section
-                        shelves = list,
+                        shelves = list, // fork: was state.data; each ForkHome section's shelves
                         onMoodClick = onMoodClick.takeIf { !forkChipPicked && (keyPrefix.isEmpty() || keyPrefix.startsWith("youtube")) }, // fork: one Find Your Mood, however many sections; none on a chip's Home
                         onMoodsShowAll = onMoodsShowAll,
                         onItemClick = onItemClick,
                         onItemLongPress = onItemLongPress,
                         currentSong = currentSong,
                         isPlaying = isPlaying,
-                        keyPrefix = keyPrefix,
-                    ) }
+                        keyPrefix = keyPrefix, // fork
+                    ) } // fork: the forkHomeFeed lambda closes
                     if (loadingMore) feedMoreSkeleton()
                 }
             }
@@ -288,7 +288,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
     shelves.forEachIndexed { index, shelf ->
         // Find Your Mood follows the lead shelf, as on Apple Music's Home.
         if (index == 1 && onMoodClick != null) {
-            item(key = keyPrefix + "find-your-mood") { FindYourMoodShelf(onMoodClick, onMoodsShowAll) }
+            item(key = keyPrefix + "find-your-mood") { FindYourMoodShelf(onMoodClick, onMoodsShowAll) } // fork: keyPrefix +
         }
         item(key = keyPrefix + shelf.title + index) { // fork: keyPrefix +
             val openItem: (ShelfItem) -> Unit = { item -> onItemClick(item, shelf.title) }
@@ -530,7 +530,7 @@ internal fun SectionHeader(title: String, subtitle: String = "", onShowAll: (() 
     Row(
         modifier = Modifier
             .padding(horizontal = PAGE_GUTTER, vertical = 10.dp)
-            .fillMaxWidth()
+            .fillMaxWidth() // fork: the comma moved to the clickable line below
             .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier), // fork
         verticalAlignment = Alignment.CenterVertically,
     ) {

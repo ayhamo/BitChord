@@ -8,6 +8,7 @@ import com.music.bitchord.data.model.PlaylistPrivacy
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.spotify.ForkSpotifyCopyCheck
 import com.music.bitchord.data.spotify.ForkSpotifyExport
 import com.music.bitchord.data.spotify.ForkSpotifyPlay
 import com.music.bitchord.data.spotify.ForkSpotifyYtHands
@@ -35,7 +36,11 @@ internal object ForkSpotifyWebHands : ForkSpotifyYtHands {
     override suspend fun createPlaylist(title: String, videoIds: List<String>): String {
         signedIn()
         return YtMusicRepository.createPlaylist(title, PlaylistPrivacy.PRIVATE, videoIds).getOrThrow().removePrefix("VL")
+            .also(copies::made)
     }
+
+    /** The phone's rules for when a copy is gone (a just-made one never is), shared (audit 2026-11-28 #2). */
+    private val copies = ForkSpotifyCopyCheck()
 
     override suspend fun addToPlaylist(playlistId: String, videoIds: List<String>) {
         signedIn()
@@ -58,18 +63,18 @@ internal object ForkSpotifyWebHands : ForkSpotifyYtHands {
      * Null only when the account's own playlists, read successfully, no longer hold it. A browse of a deleted
      * playlist doesn't fail in one recognisable way (it can come back as an empty page), so an empty or failed
      * read is checked against `userPlaylists()`; when that can't be read either, this throws rather than guess,
-     * since null makes the mirror forget the copy and create a new one.
+     * since null marks the copy deleted for good. As on the phone ([ForkSpotifyCopyCheck]): a copy made in the last
+     * 30 minutes is never gone, and an empty playlist list is a feed that didn't load, not every copy deleted.
      */
     override suspend fun playlistEntries(playlistId: String): List<Song>? {
         signedIn()
         val id = playlistId.removePrefix("VL")
-        val read = YtMusicRepository.playlistEntries("VL$id")
-        val songs = read.getOrNull()
-        if (!songs.isNullOrEmpty()) return songs
-        val mine = YtMusicRepository.userPlaylists().getOrThrow()
-        if (mine.none { it.playlistId.removePrefix("VL") == id }) return null
-        return read.getOrThrow()
+        return copies.entries(id, YtMusicRepository.playlistEntries("VL$id")) {
+            YtMusicRepository.userPlaylists().getOrThrow().map { it.playlistId }
+        }
     }
+
+    override suspend fun accountKey(): String? = Innertube.forkAccountKey()
 
     /** Liked Music (VLLM), every page; a failed page throws, so a short list is never taken for the whole one. */
     override suspend fun likedSongs(): List<Song> {
@@ -256,7 +261,4 @@ internal object ForkSpotifyWebFold {
         for (ch in s) { h = h xor ch.code.toLong(); h *= 0x100000001b3L }
         return h
     }
-
-    /** Forgets which plays were folded in (with "Disconnect and forget"); Replay's sums stay. */
-    fun forgetSeen() = ForkSpotifyWebStore.Files.delete(SEEN)
 }

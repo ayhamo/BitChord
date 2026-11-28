@@ -20,6 +20,7 @@
  */
 
 #include "audio_analysis.h"
+#include "fork_key_strength.h" // fork
 
 #include <algorithm>
 #include <array>
@@ -419,11 +420,7 @@ void AnalyzeKeyAndTimbre(
   std::sort(candidates.begin(), candidates.end(), std::greater<>());
   if (chroma_weight > 0 && !candidates.empty()) {
     result.key = candidates[0].second;
-    result.key_confidence = Clamp(
-      (candidates[0].first - candidates[1].first) / std::max(0.01, candidates[0].first) * 4.0,
-      0,
-      1
-    );
+    result.key_confidence = bitchord::fork::KeyStrength(result.chroma, major, minor, names, result.key); // fork: r, the winning table's correlation (fork_key_strength.h); was Clamp((candidates[0].first - candidates[1].first) / std::max(0.01, candidates[0].first) * 4.0, 0, 1)
   }
 
   // The track-wide summary keeps its existing meaning -- the same logistic over

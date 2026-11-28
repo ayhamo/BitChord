@@ -59,7 +59,7 @@ internal object ForkPip {
         private set
 
     val controller = ForkPipController(
-        hideMain = { DesktopWindowMode.exit(); hidesMain = true },
+        hideMain = { DesktopWindowMode.exit(); hidesMain = true; ForkShortcuts.resetHeld() }, // the main window loses the keyboard mid-press (ForkShortcuts.resetHeld)
         releaseMain = { hidesMain = false },
         restoreMain = { hidesMain = false; DesktopWindowVisibility.show() },
     )

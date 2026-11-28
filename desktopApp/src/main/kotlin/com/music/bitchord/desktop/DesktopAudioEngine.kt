@@ -694,6 +694,7 @@ class DesktopPlaybackEngine(
      */
     fun beginSkipMix(nextVideoId: String, fadeSeconds: Int): Boolean {
         if (blendActive || nextDeckOpenId != nextVideoId) return false
+        if (com.music.bitchord.playback.smart.automixv2.ForkMixQueueRules.sameSong(_state.value.song?.videoId, nextVideoId)) return false // fork: playback.md rule 6, no skip blend into the song itself
         commands += Command.MixNow(fadeSeconds.coerceIn(2, MAX_CROSSFADE_SECONDS * 2))
         return true
     }
@@ -2226,6 +2227,7 @@ class DesktopPlaybackEngine(
 
     private fun maybeStartCrossfade(track: Track, positionMs: Long) {
         forkSongSpeed(track) // fork: a song's playlist speed between mixes (spotify-mixes.md rule 10)
+        if (com.music.bitchord.playback.smart.automixv2.ForkMixQueueRules.sameSong(track.song.videoId, (upcoming?.song ?: nextSong)?.videoId)) { _state.update { it.copy(transitionWindow = null) }; forkMixEngaged = forkMixing() || forkLoopRun != null; return } // fork: playback.md rule 6, a song is never mixed into itself (one song on repeat all, or twice in a row); it plays to its end and the next deck starts it again
         val incoming = upcoming
         if (incoming == null) {
             // A next track not open yet — held back from read-ahead, or still resolving — is

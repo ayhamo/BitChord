@@ -17,7 +17,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +64,30 @@ internal fun forkVideoWatch(width: Dp, height: Dp): Boolean {
 }
 
 /**
+ * True inside the PC's watch layout ([ForkMusicVideoColumns] provides it; the phone and every other layout never do).
+ * Read by NowPlayingScreen's landscape slots, each in a one-line hook (audit 2026-11-28 area 3 #5, #6): there the
+ * video has its own stage beside the open lyrics or queue, so its quality / full-screen corner buttons stay while a
+ * panel is open, a click on it no longer closes the panel (that click is the way back from the sleeve's square, which
+ * the panel covers in the other layouts), and the always-shown "Up next" queue takes swipes without the queue button.
+ */
+internal val LocalForkVideoWatch = compositionLocalOf { false }
+
+/**
+ * Fork: whether the watch layout is on screen, for the sleeve's paused / scrub shrink, which NowPlayingScreen applies
+ * in a `graphicsLayer` block where no CompositionLocal can be read. Written by [ForkMusicVideoColumns] only (PC).
+ */
+internal object ForkVideoWatchStage {
+    var shown by mutableStateOf(false)
+}
+
+/**
+ * The landscape sleeve's scale ([scale]: the paused or scrubbing shrink, and the dock's travel), or 1 in the watch
+ * layout: there the video sits on its own fixed black stage, and shrinking it to 88 % on a pause left a black frame
+ * inside the stage (audit 2026-11-28 area 3 #7; Revived's DesktopMusicVideoLayout does not shrink its video).
+ */
+internal fun forkVideoArtScale(scale: Float): Float = if (ForkVideoWatchStage.shown) 1f else scale
+
+/**
  * Fork: Revived v1.10.1's music-video watch layout (DesktopMusicVideoLayout.kt, PC only), built from
  * the landscape player's own slots so NowPlayingScreen needs no second video branch.
  *
@@ -72,6 +101,23 @@ internal fun forkVideoWatch(width: Dp, height: Dp): Boolean {
  */
 @Composable
 internal fun ForkMusicVideoColumns(
+    pane: PlayerPane,
+    compact: Boolean,
+    artwork: @Composable (Modifier) -> Unit,
+    actions: @Composable () -> Unit,
+    mainPane: @Composable (compact: Boolean) -> Unit,
+    lyricsPane: @Composable () -> Unit,
+    queuePane: @Composable () -> Unit,
+) {
+    DisposableEffect(Unit) {
+        ForkVideoWatchStage.shown = true
+        onDispose { ForkVideoWatchStage.shown = false }
+    }
+    CompositionLocalProvider(LocalForkVideoWatch provides true) { ForkMusicVideoStage(pane, compact, artwork, actions, mainPane, lyricsPane, queuePane) }
+}
+
+@Composable
+private fun ForkMusicVideoStage(
     pane: PlayerPane,
     compact: Boolean,
     artwork: @Composable (Modifier) -> Unit,

@@ -40,8 +40,8 @@ import kotlinx.coroutines.flow.StateFlow
 /**
  * Fork: where the capsule player sits, ported from BitChord Desktop Revived v1.10.1.
  *
- * Revived floats its player at the foot of the content column (`DesktopBottomChrome` →
- * `DesktopMiniPlayer`, DesktopApp.kt :6479) and has no top bar; Appearance > "Enable old top music
+ * Revived floats its player at the foot of the content column (its `DesktopBottomChrome` →
+ * `DesktopMiniPlayer`, DesktopApp.kt :6479; ours, the phone's tab bar, is gone) and has no top bar; Appearance > "Enable old top music
  * player style" (`DesktopAppearanceSettings.enableOldTopMusicPlayerStyle`, DesktopSettingsScreen.kt
  * :616-627) brings the top player back. Ours is the same switch over our own two layouts: off (the
  * default, as in Revived) the capsule floats at the bottom; on, the 64 dp strip of phase (e) with
@@ -53,7 +53,7 @@ import kotlinx.coroutines.flow.StateFlow
  * Revived's integrated title-bar spacer). Saved in the fork switches' Preferences node.
  */
 internal object ForkPlayerPlacement {
-    private const val KEY_OLD_TOP = "enable_old_top_music_player_style"
+    internal const val KEY_OLD_TOP = "enable_old_top_music_player_style"
 
     const val TITLE = "Enable old top music player style"
     const val SUBTITLE = "Use the original desktop top player instead of the new floating bottom player"
@@ -82,12 +82,6 @@ internal object ForkPlayerPlacement {
         prefs.putBoolean(KEY_OLD_TOP, enabled)
         runCatching { prefs.flush() }
     }
-
-    /**
-     * The narrow window's phone tab bar and mini player (`DesktopBottomChrome`'s compact branch):
-     * never drawn now, the narrow window has the sidebar rail (ForkSidebarWidthPolicy).
-     */
-    const val PHONE_TABS: Boolean = false
 }
 
 /** Which of DesktopFrame's places a [ForkMiniPlayer] call is composed in. */
@@ -137,7 +131,9 @@ internal fun ForkTitleStrip(canGoBack: Boolean, onBack: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .height(ForkPlayerPlacement.TITLE_STRIP_HEIGHT)
-            .then(forkPageGround()?.let { Modifier.background(it) } ?: Modifier),
+            // Not over an artist hero that runs up under the strip (ForkRevivedArtist.clearBar):
+            // the page ground was an opaque band across the picture (audit area 1, item 8).
+            .then(forkPageGround()?.takeUnless { ForkRevivedArtist.clearBar }?.let { Modifier.background(it) } ?: Modifier),
     ) {
         Row(Modifier.fillMaxSize().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (canGoBack) {
@@ -172,22 +168,6 @@ private fun forkPageGround(): Color? {
         glass && material == DesktopBackdrop.ACRYLIC -> Color.Black.copy(alpha = 0.42f)
         else -> null
     }
-}
-
-/**
- * Hooks the capsule offers for features ported elsewhere. Each button stays hidden while its hook
- * is null, so wiring one is a single assignment in the feature's own file:
- * - [openPip]: Revived's picture-in-picture launcher (`DesktopPipLauncher`, DesktopMiniPlayer.kt);
- *   [pipOpen] tints it while the window is up. For the `ForkPip*` port.
- * - [toggleDetails]: Revived's "Now playing details" side-panel tab (`DesktopSidePanel.DETAILS`);
- *   [detailsOpen] tints it while shown.
- * Both are wired to their ports ([ForkPip], [ForkNowPlayingDetails]) from the start.
- */
-internal object ForkCapsuleHooks {
-    var openPip: (() -> Unit)? by mutableStateOf({ ForkPip.toggle() })
-    var pipOpen: () -> Boolean = { ForkPip.open.value }
-    var toggleDetails: (() -> Unit)? by mutableStateOf({ ForkNowPlayingDetails.toggle() })
-    var detailsOpen: () -> Boolean = { ForkNowPlayingDetails.open }
 }
 
 /**

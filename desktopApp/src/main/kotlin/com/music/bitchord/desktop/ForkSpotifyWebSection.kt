@@ -116,11 +116,12 @@ internal fun ForkSpotifyWebSection() {
         } else {
             WebActionRow(
                 title = "Connected as ${status?.userName ?: "your account"}",
-                subtitle = "Reconnect with the same or another Client ID",
+                subtitle = if (ForkSpotifyWebStore.Tokens.sessionOnly) "Windows could not protect the sign-in, so it is kept until BitChord closes"
+                else "Reconnect with the same or another Client ID",
             ) { connect() }
             DesktopCardRule()
-            WebActionRow("Disconnect", "Forgets the tokens and what the features kept; copies on YouTube Music stay", destructive = true) {
-                pc.disconnect(forgetData = true)
+            WebActionRow("Disconnect", "Forgets the sign-in; what the features kept stays for this account, copies on YouTube Music stay", destructive = true) {
+                pc.disconnect()
             }
         }
     }

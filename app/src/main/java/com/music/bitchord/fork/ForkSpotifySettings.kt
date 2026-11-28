@@ -235,7 +235,7 @@ fun ForkSpotifySettings() {
         AlertDialog(
             onDismissRequest = { askDisconnect = false },
             title = { Text("Disconnect Spotify?") },
-            text = { Text("The connection and what the features remembered are forgotten here. Copies on YouTube Music, likes already made and plays in Replay stay.") },
+            text = { Text("The connection is forgotten here. What the features remembered is kept for this Spotify account and forgotten if another one connects. Copies on YouTube Music, likes already made and plays in Replay stay.") },
             confirmButton = { TextButton(onClick = { askDisconnect = false; ForkSpotifyPhone.disconnect() }) { Text("Disconnect") } },
             dismissButton = { TextButton(onClick = { askDisconnect = false }) { Text("Cancel") } },
         )

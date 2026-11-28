@@ -105,10 +105,64 @@ internal fun forkPlaylistLine(playlist: Boolean, progress: ForkPlaylistProgress)
     }
 }
 
-/** The record's downloaded songs in the record's order, the ones to play offline. */
-internal fun forkRecordSongs(videoIds: List<String>, downloads: List<Song>): List<Song> {
+/**
+ * The record's downloaded songs in the record's order, the ones to play offline. A track the
+ * downloads list does not hold but the record has a file for ([files], by track id) is played from
+ * that file ([fromFile]; null when the file is gone): the "available offline" count reads those
+ * files too, and older downloads fell out of the list while it kept only the newest 200, so Play
+ * left out songs the tile counted (audit 2026-11-28).
+ */
+internal fun forkRecordSongs(
+    videoIds: List<String>,
+    downloads: List<Song>,
+    files: Map<String, String> = emptyMap(),
+    fromFile: (videoId: String, path: String) -> Song? = { _, _ -> null },
+): List<Song> {
     val byId = downloads.associateBy(Song::videoId)
-    return videoIds.distinct().mapNotNull(byId::get)
+    return videoIds.distinct().mapNotNull { id -> byId[id] ?: files[id]?.let { fromFile(id, it) } }
+}
+
+/**
+ * A playable song for a record's file the downloads list has lost: the file's own tags (as the
+ * download wrote them, ForkDownloadTags) or its name, under the YouTube id, so likes, history and
+ * the queue still know the track. Null when the file is not there.
+ */
+internal fun forkSongFromRecordFile(
+    videoId: String,
+    path: String,
+    artwork: (java.nio.file.Path) -> String? = { runCatching { ForkLocalArtwork.artworkUri(it) }.getOrNull() },
+): Song? {
+    val file = runCatching { java.nio.file.Path.of(path).toAbsolutePath().normalize() }.getOrNull() ?: return null
+    if (!java.nio.file.Files.isRegularFile(file)) return null
+    val tags = runCatching { ForkLocalTags.read(file) }.getOrNull()
+    val name = file.fileName.toString().substringBeforeLast('.')
+    val parts = name.split(" - ", limit = 2)
+    val parsedArtist = parts.getOrNull(0)?.trim()?.takeIf { parts.size == 2 && it.isNotBlank() }
+    val parsedTitle = if (parsedArtist != null) parts[1].trim() else name
+    return Song(
+        videoId = videoId,
+        title = tags?.title ?: parsedTitle,
+        artist = tags?.artist ?: parsedArtist ?: "",
+        thumbnailUrl = artwork(file), // the embedded or folder cover, as Local Music shows it
+        durationText = ForkLocalTags.durationText(tags?.durationMs),
+        albumName = tags?.album,
+        localUri = file.toUri().toString(),
+        localPath = file.toString(),
+    )
+}
+
+/**
+ * Downloads > Playlists under the page's search field and sort, as its Songs tab is: a record shows
+ * when its title or subtitle holds [query]; title sorts go by title, the date sorts keep the newest
+ * record first (the order the records were made in, which is all a record knows of its dates).
+ */
+internal fun forkFilterRecords(records: List<ForkPlaylistSync.Record>, query: String, sort: DesktopLibrarySort): List<ForkPlaylistSync.Record> {
+    val matching = if (query.isBlank()) records else records.filter { it.title.contains(query, true) || it.subtitle.contains(query, true) }
+    return when (sort) {
+        DesktopLibrarySort.TITLE_ASC -> matching.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+        DesktopLibrarySort.TITLE_DESC -> matching.sortedWith(compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.title })
+        DesktopLibrarySort.DATE_ADDED, DesktopLibrarySort.DATE_MODIFIED -> matching
+    }
 }
 
 /**
@@ -127,13 +181,22 @@ internal object ForkDownloadsTabs {
         order(withPlaylists).indexOfFirst { it.first == selected }.coerceAtLeast(0)
 }
 
-/** Downloads > Playlists: the recorded playlists and albums as covers ([DesktopLibraryView.GRID]) or rows. */
+/**
+ * Downloads > Playlists: the recorded playlists and albums as covers ([DesktopLibraryView.GRID]) or
+ * rows, under the page's search field ([query]) and sort ([forkFilterRecords]).
+ */
 @Composable
-internal fun ForkDownloadedPlaylists(view: DesktopLibraryView, downloads: List<Song>) {
+internal fun ForkDownloadedPlaylists(
+    view: DesktopLibraryView,
+    downloads: List<Song>,
+    query: String = "",
+    sort: DesktopLibrarySort = DesktopLibrarySort.DATE_ADDED,
+) {
     LaunchedEffect(Unit) { ForkPlaylistSync.load() }
     val recorded by ForkPlaylistSync.recorded.collectAsState()
     val active by DesktopDownloadQueue.active.collectAsState()
-    val records = remember(recorded) { recorded.values.filter { it.videoIds.isNotEmpty() }.reversed() }
+    val allRecords = remember(recorded) { recorded.values.filter { it.videoIds.isNotEmpty() }.reversed() }
+    val records = remember(allRecords, query, sort) { forkFilterRecords(allRecords, query, sort) }
     // The window's list holds the newest downloads only; a record's own files name the older ones.
     val onDisk by produceState(downloads.mapTo(HashSet()) { it.videoId } as Set<String>, records, downloads) {
         value = withContext(Dispatchers.IO) {
@@ -143,6 +206,15 @@ internal fun ForkDownloadedPlaylists(view: DesktopLibraryView, downloads: List<S
     }
     val activeIds = remember(active) {
         active.filterValues { it.state is DesktopDownloadState.Queued || it.state is DesktopDownloadState.Running }.keys
+    }
+    if (records.isEmpty() && allRecords.isNotEmpty()) {
+        Text(
+            "No playlist downloads match “$query”",
+            color = DesktopSecondary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(56.dp),
+        )
+        return
     }
     if (records.isEmpty()) {
         Column(Modifier.fillMaxWidth().padding(56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -184,17 +256,23 @@ private class RecordActions(val record: ForkPlaylistSync.Record, private val dow
         ForkCollectionActions.window?.open?.invoke(item)
     }
 
-    /** The downloaded songs, so it plays offline; the page ([open]) has the rest. */
+    /**
+     * The downloaded songs, so it plays offline; the page ([open]) has the rest. Those the downloads
+     * list lost are read from the record's files ([forkRecordSongs]), off the UI thread.
+     */
     fun play(shuffled: Boolean) {
-        val songs = forkRecordSongs(record.videoIds, downloads)
-        if (songs.isEmpty()) {
-            ForkNotice.show("Nothing of “${record.title}” is downloaded yet")
-            return
+        val window = ForkCollectionActions.window ?: return
+        window.scope.launch {
+            val songs = withContext(Dispatchers.IO) { forkRecordSongs(record.videoIds, downloads, record.files, ::forkSongFromRecordFile) }
+            if (songs.isEmpty()) {
+                ForkNotice.show("Nothing of “${record.title}” is downloaded yet")
+                return@launch
+            }
+            window.play(
+                if (shuffled) songs.shuffled() else songs,
+                ForkCollectionActions.sourceOf(record.title, record.id),
+            )
         }
-        ForkCollectionActions.window?.play?.invoke(
-            if (shuffled) songs.shuffled() else songs,
-            ForkCollectionActions.sourceOf(record.title, record.id),
-        )
     }
 
     fun delete() {

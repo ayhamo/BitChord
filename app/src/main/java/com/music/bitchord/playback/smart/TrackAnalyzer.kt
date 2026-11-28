@@ -1132,14 +1132,14 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
             // standing in. A result assembled out of a half-finished analysis
             // is worse than none.
             if (stopped) return WholeTrack(null)
-            region(openSource, from, to, features, withBeats = false, forkVocals = forkApple == null)?.let(regions::add) // fork: withBeats = false (the beats run over ForkBeatSpans' spans below); no vocal model when Apple's mask is used
+            region(openSource, from, to, features, withBeats = false, forkVocals = forkApple?.vocalWindows == null)?.let(regions::add) // fork: withBeats = false (the beats run over ForkBeatSpans' spans below); no vocal model when Apple's mask is used (it runs when Apple has none, 5.8)
         }
         if (stopped) return WholeTrack(null)
 
         // fork: Beat This! over one 59 s span at each end, as the Morphe phone's analyser (ForkBeatSpans); was seamBeats(regions)
         val (headSpan, tailSpan) = ForkBeatSpans.spans(effectiveDuration)
-        val headSide = if (forkApple != null) forkApple.headSide else forkBeatSpan(openSource, headSpan) // fork: Apple's beat track when its analysis is used
-        val tailSide = if (forkApple != null) forkApple.tailSide else if (tailSpan == null) headSide else forkBeatSpan(openSource, tailSpan) // fork: Apple's
+        val headSide = forkApple?.headSide ?: forkBeatSpan(openSource, headSpan) // fork: Apple's beat track when its analysis is used (the model when Apple has none, 5.8)
+        val tailSide = forkApple?.tailSide ?: if (tailSpan == null) headSide else forkBeatSpan(openSource, tailSpan) // fork: Apple's
         if (stopped) return WholeTrack(null)
         val headGrid = headSide?.toGrid()
         val tailGrid = tailSide?.toGrid()

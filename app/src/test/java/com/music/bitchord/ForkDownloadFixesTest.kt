@@ -4,7 +4,8 @@ import com.music.bitchord.download.DownloadState
 import com.music.bitchord.download.DownloadStore
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.download.SavedCollection
-import com.music.bitchord.download.forkFreeName
+import com.music.bitchord.download.PendingDownload
+import com.music.bitchord.download.forkRecoverable
 import com.music.bitchord.download.forkTakeUtf8
 import com.music.bitchord.download.inFlightOnlyIn
 import com.music.bitchord.fork.OfflineServiceStep
@@ -28,11 +29,16 @@ class ForkDownloadFixesTest {
         assertEquals("plain", DownloadStore.forkTakeUtf8("plain", 200))
     }
 
+    /** Audit 2026-11-28 item 19: Android's refusal fails the rows ("Stopped by Android; tap to retry"); any other stop keeps recovery. */
     @Test
-    fun `a name another worker just used gets a numbered one`() {
-        val taken = setOf("Intro.flac", "Intro (2).flac")
-        assertEquals("Intro (3).flac", DownloadStore.forkFreeName("Intro.flac") { it in taken })
-        assertEquals("Outro.flac", DownloadStore.forkFreeName("Outro.flac") { it in taken })
+    fun `a stop Android forced keeps nothing queued, any other stop keeps the journal`() {
+        fun song(id: String) = com.music.bitchord.data.model.Song(videoId = id, title = id, artist = "a", thumbnailUrl = null)
+        val jobs = linkedMapOf(
+            "a" to PendingDownload.from(song("a"), null),
+            "b" to PendingDownload.from(song("b"), null),
+        )
+        assertEquals(listOf("a", "b"), Downloads.forkRecoverable(linkedSetOf("b", "a"), jobs, refused = false).map { it.videoId })
+        assertTrue(Downloads.forkRecoverable(linkedSetOf("b", "a"), jobs, refused = true).isEmpty())
     }
 
     @Test

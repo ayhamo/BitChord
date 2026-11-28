@@ -210,7 +210,8 @@ internal data class ForkPlayerState(val clipPlays: Boolean, val artAwake: Boolea
  * Fork: NowPlayingScreen's per-pass fork state, in one hook line there (was four, in this order):
  * [forkPlaysOn] (a stall is not a pause), a station's time under the seek bar
  * ([ForkLiveClock.Follow]), [rememberForkArtAwake], and [ForkCanvasSwitch.bigArtFits] for the PC
- * menu's row, set in a `SideEffect` (after a commit, not mid-composition).
+ * menu's row, set in a `SideEffect` (after a commit, not mid-composition), as is
+ * [ForkEditorUi.playerPlays] for the Automix overview's play button.
  */
 @Composable
 internal fun forkPlayerState(
@@ -227,5 +228,7 @@ internal fun forkPlayerState(
     ForkLiveClock.Follow(song, position)
     val artAwake = rememberForkArtAwake(clipPlays, hasClip = hasClip)
     SideEffect { ForkCanvasSwitch.bigArtFits.value = forkBigArtFits(phoneWidth, windowWidth, windowHeight) }
+    // the Automix overview's play button shows ■ for its Preview only while the player plays (audit 2026-11-28 area 3 #1)
+    SideEffect { ForkEditorUi.playerPlays = clipPlays }
     return ForkPlayerState(clipPlays, artAwake)
 }

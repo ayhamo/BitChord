@@ -158,4 +158,50 @@ class ForkV2OverrideStoreTest {
         assertEquals("x-1" to "y-2", ForkV2OverrideStore.idsOf("x-1->y-2"))
         assertNull(ForkV2OverrideStore.idsOf("nokey"))
     }
+
+    /**
+     * putAll (a mix file's import, audit 2026-11-28 area 3 #3) leaves the map, the saved JSON and the refusals as put
+     * in a loop does over the same input: past both caps, a pair given twice, a lock past the locked cap, an all-Auto
+     * edit dropping its pair, and an edit taking a pair's lock off. It saves and bumps once, not per pair.
+     */
+    @Test
+    fun putAllIsPutInALoop() {
+        fun seed(): MutableList<String> {
+            t = 1_000L
+            val writes = installed()
+            // 497 locks (3 left), then 480 unlocked edits: the batch pushes past 500 unlocked
+            for (i in 0 until ForkV2MixOverride.MAX_LOCKED - 3) {
+                ForkV2OverrideStore.put("L$i", "x", preset("rise").also { it.lock = true })
+            }
+            for (i in 0 until 480) ForkV2OverrideStore.put("U$i", "x", preset("smooth", 8))
+            return writes
+        }
+        val batch = ArrayList<ForkV2OverrideStore.Put>()
+        for (i in 0 until 40) batch += ForkV2OverrideStore.Put("N$i", "y", preset(if (i % 2 == 0) "wave" else "slam"))
+        batch += ForkV2OverrideStore.Put("L5", "x", preset("slam")) // the lock taken off by the edit: one more lock free
+        for (i in 0 until 6) batch += ForkV2OverrideStore.Put("K$i", "y", preset("rise").also { it.lock = true }) // 4 fit
+        batch += ForkV2OverrideStore.Put("N3", "y", preset("wave", 16)) // the same pair again: the later one stands
+        batch += ForkV2OverrideStore.Put("U7", "x", ForkV2MixOverride()) // all Auto: dropped
+        batch += ForkV2OverrideStore.Put("U0", "x", preset("rise").also { it.lock = true }) // past the locked cap: refused
+
+        seed()
+        val loopRefusals = batch.map { ForkV2OverrideStore.put(it.fromId, it.toId, it.override.copy()) }
+        val loopMap = ForkV2OverrideStore.encode(ForkV2OverrideStore.overrides.value)
+        ForkV2OverrideStore.clear()
+
+        val writes = seed()
+        val savesBefore = writes.size
+        val changesBefore = ForkV2OverrideStore.changes.value
+        val refusals = ForkV2OverrideStore.putAll(batch.map { ForkV2OverrideStore.Put(it.fromId, it.toId, it.override.copy()) })
+        assertEquals(loopRefusals, refusals)
+        assertEquals(loopMap, ForkV2OverrideStore.encode(ForkV2OverrideStore.overrides.value))
+        assertEquals(loopMap, writes.last())
+        assertEquals(1, writes.size - savesBefore, "saved once")
+        assertEquals(changesBefore + 1, ForkV2OverrideStore.changes.value, "one bump")
+        assertEquals(3, refusals.count { it == ForkV2OverrideStore.LOCK_CAP_REFUSAL })
+        assertEquals(ForkV2MixOverride.MAX_UNLOCKED, ForkV2OverrideStore.overrides.value.values.count { !it.lock })
+        assertNull(ForkV2OverrideStore.get("U7", "x"))
+        assertEquals(16, ForkV2OverrideStore.get("N3", "y")!!.bars)
+        assertTrue(ForkV2OverrideStore.putAll(emptyList()).isEmpty())
+    }
 }

@@ -5,12 +5,12 @@ import com.metrolist.innertubex.extraction.TokenProviderCapabilities
 import com.metrolist.innertubex.extraction.strategy.PoTokenProviderKind
 import com.music.bitchord.data.TrackLog
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CoroutineScope // fork: the page load owned here (pendingMinter)
+import kotlinx.coroutines.Deferred // fork
+import kotlinx.coroutines.SupervisorJob // fork
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.async // fork
+import kotlinx.coroutines.launch // fork
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
@@ -126,9 +126,9 @@ class PoTokenGenerator(
     private suspend fun getWebClientPoToken(videoId: String, sessionId: String, forceRecreate: Boolean): PoTokenResult {
         val (poTokenGenerator, streamingPot, hasBeenRecreated) =
             webPoTokenGenLock.withLock {
-                var shouldRecreate =
+                var shouldRecreate = // fork: was val; a failed re-mint sets it
                     forceRecreate || webPoTokenGenerator == null || webPoTokenGenerator!!.isExpired ||
-                        webPoTokenGenerator!!.isDead
+                        webPoTokenGenerator!!.isDead // fork: the session check moved to the re-mint below
                 if (!shouldRecreate && webPoTokenSessionId != sessionId) {
                     // fork (PC-Continued c310d0e3): a loaded page mints a token for whatever
                     // identifier it is handed, so a new session needs a new streaming token, not
@@ -152,7 +152,7 @@ class PoTokenGenerator(
                     webPoTokenGenerator = null
                     webPoTokenStreamingPot = null
                     webPoTokenSessionId = null
-                    val newGenerator = try {
+                    val newGenerator = try { // fork: was createMinter(); a page still loading is adopted (pendingMinter)
                         (pendingMinter ?: minterScope.async { createMinter() }.also { pendingMinter = it }).await()
                     } catch (e: CancellationException) {
                         // fork: leave the load running; whoever asks next adopts this page. Unless
@@ -164,7 +164,7 @@ class PoTokenGenerator(
                         pendingMinter = null
                         throw t
                     }
-                    pendingMinter = null
+                    pendingMinter = null // fork
                     val newStreamingPot = try {
                         newGenerator.generatePoToken(sessionId)
                     } catch (t: Throwable) {

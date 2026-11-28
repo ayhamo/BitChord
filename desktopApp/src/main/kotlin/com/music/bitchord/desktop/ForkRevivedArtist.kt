@@ -38,6 +38,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -96,7 +97,7 @@ internal object ForkRevivedArtist {
     const val TITLE = "Revived artist page"
     const val SUBTITLE = "A tall banner under the title bar with Play in it, Latest Release beside Top Songs, and the listener counts at the foot"
 
-    private const val KEY = "revived_artist_page"
+    internal const val KEY = "revived_artist_page"
     private val prefs = Preferences.userRoot().node("com/music/bitchord/navidrome_fork")
 
     private val _enabled = kotlinx.coroutines.flow.MutableStateFlow(prefs.getBoolean(KEY, true))
@@ -246,7 +247,11 @@ internal fun ForkRevivedArtistHero(
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val heroHeight = ForkRevivedArtist.heroHeight(maxWidth)
         val heroWidth = maxWidth
-        Box(Modifier.fillMaxWidth().height(heroHeight)) {
+        // Clipped, and on the page colour as Revived's `DesktopArtistBanner` is: the moving picture's
+        // Canvas (DesktopCanvasVideo) scales a square or portrait clip to the hero's width and draws
+        // all of it, so without the clip the video ran on below the hero, under Latest Release and
+        // Top Songs, and their subtitles sat on moving video (PC check 2026-11-28).
+        Box(Modifier.fillMaxWidth().height(heroHeight).clipToBounds().background(page)) {
             DesktopArtwork(fallbackUrl, Modifier.matchParentSize(), px = HEADER_ART_PX)
             if (art != null) {
                 ForkLoadedImage(art.heroUrl, Modifier.matchParentSize(), ContentScale.Crop)
@@ -398,8 +403,12 @@ internal fun LazyListScope.forkArtistHighlights(
         ) {
             val release: @Composable (Modifier) -> Unit = { modifier ->
                 if (latest != null) {
-                    ForkCardMenuHost { openMenu ->
-                        ForkLatestRelease(latest, modifier, onClick = { onOpenRelease(latest, "Latest Release") }, onMenu = { openMenu(latest) })
+                    // The menu host's own Box fills its constraints, so it is sized here: given the Row's whole
+                    // width it took the 320 dp card's place and left Top Songs a one-letter column (PC check 2026-11-28).
+                    Box(modifier) {
+                        ForkCardMenuHost { openMenu ->
+                            ForkLatestRelease(latest, Modifier.fillMaxWidth(), onClick = { onOpenRelease(latest, "Latest Release") }, onMenu = { openMenu(latest) })
+                        }
                     }
                 }
             }

@@ -73,7 +73,8 @@ internal object ForkTopPicks {
      * stored row is shown and nothing is asked; past it, the stored row stays up while the next one
      * builds. [homeShelves] is Home's first page once it has landed, where the account's mixes are.
      */
-    fun load(scope: CoroutineScope, identity: String?, homeShelves: suspend () -> List<HomeShelf>) {
+    fun load(scope: CoroutineScope, homeIdentity: String?, homeShelves: suspend () -> List<HomeShelf>) {
+        val identity = listenerKey(homeIdentity, runCatching { DesktopAccounts.activeProfileId() }.getOrNull())
         val slot = slot()
         if (upToDate(identity, listener, job?.isActive == true, doneSlot, slot)) return
         job?.cancel()
@@ -118,6 +119,16 @@ internal object ForkTopPicks {
             }
         }
     }
+
+    /**
+     * Who the row is for: `DesktopApp`'s Home identity (signed in / account) with the brand or
+     * profile channel in use, as [ForkDesktopHomeCache.cacheIdentity] keys the saved Home
+     * (df25829b). The identity alone leaves the channel out, so after switching to another channel
+     * of the same Google account the row (in memory and on disk) was still the previous channel's
+     * (audit 2026-11-28). Null stays null: nobody to build for.
+     */
+    internal fun listenerKey(homeIdentity: String?, profileId: String?): String? =
+        homeIdentity?.let { ForkDesktopHomeCache.cacheIdentity(it, profileId) }
 
     /** Nothing to do: the same listener, and the row is building or settled for this hour. */
     internal fun upToDate(identity: String?, listener: String?, building: Boolean, doneSlot: String?, slot: String): Boolean =

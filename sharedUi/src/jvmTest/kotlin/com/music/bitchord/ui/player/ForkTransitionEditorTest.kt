@@ -23,6 +23,51 @@ class ForkTransitionEditorTest {
         assertTrue(editorSized(300f, 120f))
     }
 
+    /** Audit 2026-11-28 area 3 #10: zoomed in, the play button stays inside the picture as the pill does. */
+    @Test
+    fun thePlayButtonStaysInsideAZoomedPicture() {
+        assertEquals(178f, playButtonLeft(mid = 200f, buttonWidth = 44f, width = 400f), 0f)
+        // the window's middle far off the left or the right edge (zoomed into one song's end)
+        assertEquals(2f, playButtonLeft(mid = -900f, buttonWidth = 44f, width = 400f), 0f)
+        assertEquals(354f, playButtonLeft(mid = 2_500f, buttonWidth = 44f, width = 400f), 0f)
+        // narrower than the button: centred, no throw
+        assertEquals(-2f, playButtonLeft(mid = 5_000f, buttonWidth = 44f, width = 40f), 0f)
+    }
+
+    /**
+     * Audit 2026-11-28 area 3 #1: the play button's Preview shows ■ from the player, not from a latch: for its own
+     * pair, while the player plays, between the Preview's start and the mix-out, or just after the press while the
+     * seek lands. A pause, a seek back, or the mix reached drop the note; another pair neither shows nor drops it.
+     */
+    @Test
+    fun thePreviewsStopIsDerivedFromThePlayer() {
+        fun at(
+            pos: Double,
+            playing: Boolean = true,
+            since: Long = 10_000L,
+            previewing: String? = "a>b",
+            pair: String? = "a>b",
+        ) = previewButton(previewing, pair, playing, pos, previewAtSec = 120.4, mixOutSec = 140.0, sincePressMs = since)
+
+        assertEquals(PreviewButton(stop = true, drop = false), at(121.0))
+        assertEquals(PreviewButton(stop = true, drop = false), at(119.0)) // whole seconds: the seek's landing second
+        // just pressed, the planner's position still the one before the seek: ■, kept
+        assertEquals(PreviewButton(stop = true, drop = false), at(30.0, since = 200L))
+        // just pressed with the player paused: ▶, the note kept until the wait is over
+        assertEquals(PreviewButton(stop = false, drop = false), at(30.0, playing = false, since = 200L))
+        // a transport pause, a seek back before the Preview, the mix-out reached: ▶ and the note goes
+        assertEquals(PreviewButton(stop = false, drop = true), at(125.0, playing = false))
+        assertEquals(PreviewButton(stop = false, drop = true), at(60.0))
+        assertEquals(PreviewButton(stop = false, drop = true), at(140.0))
+        // the popup closed, the mix played, and the same pair shows again later from its start
+        assertEquals(PreviewButton(stop = false, drop = true), at(5.0))
+        // no plan position yet
+        assertEquals(PreviewButton(stop = false, drop = true), at(Double.NaN))
+        // another pair, or none pressed: neither
+        assertEquals(PreviewButton(stop = false, drop = false), at(121.0, pair = "c>d"))
+        assertEquals(PreviewButton(stop = false, drop = false), at(121.0, previewing = null))
+    }
+
     @Test
     fun theSweepRunsOnlyWhileTheRowIsSeen() {
         assertTrue(progressSweeps(visible = true, fill = Float.NaN))

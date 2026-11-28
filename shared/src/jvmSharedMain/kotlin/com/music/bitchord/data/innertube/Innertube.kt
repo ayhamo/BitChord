@@ -417,6 +417,7 @@ object Innertube {
         scopeLock.withLock { scope = null }
         ensureSessionScope()
     }
+    suspend fun forkAccountKey(): String? { if (cookie == null) return null; ensureSessionScope(); val s = scope; return pageIdFor(s) ?: dataSyncIdFor(s) } // fork: the account/channel the Spotify sync writes to (audit 2026-11-28 #6)
 
     /**
      * The music.youtube.com shell, fetched with the session, for its `ytcfg`.

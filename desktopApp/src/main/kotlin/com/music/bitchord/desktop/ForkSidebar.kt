@@ -60,6 +60,9 @@ import org.jetbrains.compose.resources.painterResource
  */
 internal val LocalForkSidebarCollapsed = staticCompositionLocalOf { false }
 
+/** False where the list is held open by the Search page and its chevron would do nothing useful. */
+private val LocalForkSidebarChevron = staticCompositionLocalOf { true }
+
 /** Wraps the sidebar so it and its rows draw collapsed when [ForkTheme.sidebarCollapsed] is on. */
 @Composable
 internal fun ForkSidebarCollapse(onSearchPage: Boolean, content: @Composable () -> Unit) {
@@ -68,7 +71,12 @@ internal fun ForkSidebarCollapse(onSearchPage: Boolean, content: @Composable () 
     // copy is always the full list.
     val rail = !LocalForkSidebarInDrawer.current &&
         ForkSidebarWidthPolicy.isInlineCollapsed(LocalForkWindowWidthDp.current, collapsed)
-    CompositionLocalProvider(LocalForkSidebarCollapsed provides (rail && !onSearchPage), content = content)
+    val inDrawer = LocalForkSidebarInDrawer.current
+    CompositionLocalProvider(
+        LocalForkSidebarCollapsed provides (rail && !onSearchPage),
+        LocalForkSidebarChevron provides ForkSidebarWidthPolicy.showsCollapseChevron(rail, onSearchPage, inDrawer),
+        content = content,
+    )
 }
 
 /** [forkSidebarToggle] for the sidebar this is composed in. */
@@ -140,7 +148,7 @@ internal fun ForkSidebarHeader() {
             colorFilter = ColorFilter.tint(DesktopForeground),
         )
         Spacer(Modifier.weight(1f))
-        IconButton(onClick = toggle, modifier = Modifier.size(28.dp)) {
+        if (LocalForkSidebarChevron.current) IconButton(onClick = toggle, modifier = Modifier.size(28.dp)) {
             Icon(
                 DesktopIcons.Navigation.ChevronLeft,
                 DesktopStrings["fork_collapse_sidebar", "Collapse sidebar"],

@@ -30,6 +30,34 @@ class ForkSingleInstanceTest {
     }
 
     @Test
+    fun `an owner that stopped answering for a restart that failed answers again`() {
+        val dir = Files.createTempDirectory("bitchord-instance")
+        val shown = CountDownLatch(1)
+        val first = ForkSingleInstance.claim(dir, onShow = { shown.countDown() })
+        assertIs<ForkSingleInstance.Claim.Primary>(first)
+        try {
+            first.stopAnswering()
+            // While it does not answer and holds the lock, a start gives up.
+            assertEquals(ForkSingleInstance.Claim.Secondary(handedOver = false), ForkSingleInstance.claim(dir, onShow = {}, waitMs = 300))
+            first.resumeAnswering()
+            val second = ForkSingleInstance.claim(dir, onShow = { error("the second never listens") }, waitMs = 2_000)
+            assertEquals(ForkSingleInstance.Claim.Secondary(handedOver = true), second)
+            assertTrue(shown.await(2, TimeUnit.SECONDS))
+            assertTrue(Files.readString(dir.resolve("instance.port")).startsWith("${first.port} "))
+        } finally {
+            first.close()
+        }
+    }
+
+    @Test
+    fun `the reset's restart waits longer for the old process than a plain start`() {
+        assertEquals(ForkSingleInstance.HANDOVER_WAIT_MS, ForkSingleInstance.handoverWaitMs(null))
+        assertEquals(ForkSingleInstance.HANDOVER_WAIT_MS, ForkSingleInstance.handoverWaitMs("0"))
+        assertEquals(ForkSingleInstance.RESTART_WAIT_MS, ForkSingleInstance.handoverWaitMs("1"))
+        assertTrue(ForkSingleInstance.RESTART_WAIT_MS > ForkSingleInstance.HANDOVER_WAIT_MS)
+    }
+
+    @Test
     fun `the folder is free again once the first one is gone`() {
         val dir = Files.createTempDirectory("bitchord-instance")
         val first = ForkSingleInstance.claim(dir, onShow = {})

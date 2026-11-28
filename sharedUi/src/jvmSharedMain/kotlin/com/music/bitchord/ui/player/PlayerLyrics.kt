@@ -2106,7 +2106,7 @@ internal fun LyricsPanel(
             top = if (centered && LocalForkLyricsChrome.current == null) { // fork: `&& ...`, on the PC's wide player early lines start at the top (Revived 8bea6e29)
                 with(LocalDensity.current) { viewportHeight.toDp() } * 0.5f
             } else {
-                40.dp - GLOW_ROOM
+                forkLyricListTop(40.dp - GLOW_ROOM) // fork: was 40.dp - GLOW_ROOM; on the PC's lyric pane the first lines start under its title header (ForkWideLyrics.kt)
             },
             bottom = with(LocalDensity.current) { viewportHeight.toDp() } * 0.8f,
             start = PLAYER_GUTTER - GLOW_ROOM,

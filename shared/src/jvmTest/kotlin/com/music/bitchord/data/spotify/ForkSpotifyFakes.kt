@@ -74,16 +74,27 @@ internal class ForkFakeHands(
     val renames = ArrayList<Pair<String, String>>()
     val removes = ArrayList<String>()
     private var nextId = 1
+    /** Thrown by the create that would make this id (then cleared), to stop a run halfway. */
+    var throwOnCreate: Pair<String, Throwable>? = null
+    /** Thrown by every add while set. */
+    var addFails: Exception? = null
+    var account: String? = null
 
     override suspend fun createPlaylist(title: String, videoIds: List<String>): String {
         val id = "yt${nextId++}"
+        throwOnCreate?.takeIf { it.first == id }?.let { throwOnCreate = null; throw it.second }
         playlists[id] = videoIds.toMutableList()
         names[id] = title
         created += id
         return id
     }
 
-    override suspend fun addToPlaylist(playlistId: String, videoIds: List<String>) { playlists.getValue(playlistId) += videoIds }
+    override suspend fun addToPlaylist(playlistId: String, videoIds: List<String>) {
+        addFails?.let { throw it }
+        playlists.getValue(playlistId) += videoIds
+    }
+
+    override suspend fun accountKey(): String? = account
 
     override suspend fun removeFromPlaylist(playlistId: String, entries: List<Pair<String, String>>) {
         removes += playlistId

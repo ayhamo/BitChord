@@ -52,7 +52,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
-import com.music.bitchord.desktop.forkicons.DesktopIcons
+import com.music.bitchord.desktop.forkicons.DesktopIcons // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
 import com.music.bitchord.ui.LyricsProviderState
 import com.music.bitchord.ui.icons.BitChordIcons
 import java.util.Locale
@@ -334,28 +334,29 @@ internal fun DesktopSongMenu(
             DesktopMenuDivider()
             DesktopSleepTimer.presets.forEach { minutes ->
                 DesktopMenuRow(
-                    icon = DesktopIcons.Player.SleepTimer,
+                    icon = DesktopIcons.Player.SleepTimer, // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
                     label = "$minutes minutes",
                     selected = sleepTimerMinutes == minutes && !sleepAfterTrack,
                 ) { onSleepTimer(minutes) }
             }
             DesktopMenuRow(
-                icon = DesktopIcons.Player.SleepTimer,
+                icon = DesktopIcons.Player.SleepTimer, // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
                 label = DesktopStrings["d_end_of_this_track", "End of this track"],
                 selected = sleepAfterTrack,
                 onClick = onSleepAfterTrack,
             )
             if (sleepTimerMinutes != null || sleepAfterTrack) {
                 DesktopMenuDivider()
-                DesktopMenuRow(DesktopIcons.Player.SleepTimer, DesktopStrings["d_turn_off", "Turn off"]) { onSleepTimer(null) }
+                DesktopMenuRow(DesktopIcons.Player.SleepTimer, DesktopStrings["d_turn_off", "Turn off"]) { onSleepTimer(null) } // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
             }
             return@DesktopMenuSurface
         }
+        ForkCapsuleMenuRows(onDismiss) // fork: the capsule's "…" carries the controls a narrow capsule drops (ForkMiniPlayer, Revived v1.10.1)
 
         // The two are never both offered.
         (onRevertToOriginal ?: onUpgradeQuality)?.let { action ->
             DesktopMenuRow(
-                icon = if (onRevertToOriginal != null) DesktopIcons.Actions.Undo else DesktopIcons.Audio.HighQuality,
+                icon = if (onRevertToOriginal != null) DesktopIcons.Actions.Undo else DesktopIcons.Audio.HighQuality, // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
                 label = if (onRevertToOriginal != null) "Revert to original" else "Upgrade quality",
                 onClick = action,
             )
@@ -372,14 +373,14 @@ internal fun DesktopSongMenu(
                 onClick = onToggleLike,
             )
             DesktopMenuRow(
-                icon = if (disliked) DesktopIcons.Player.DislikeFilled else DesktopIcons.Player.Dislike,
+                icon = if (disliked) DesktopIcons.Player.DislikeFilled else DesktopIcons.Player.Dislike, // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
                 label = if (disliked) "Undo dislike" else "Dislike",
                 tint = if (disliked) DesktopAccent else null,
                 onClick = onToggleDislike,
             )
         }
         if (!isOffline) {
-            DesktopMenuRow(DesktopIcons.Actions.AddToPlaylist, DesktopStrings["add_to_playlist", "Add to playlist"], onClick = onAddToPlaylist)
+            DesktopMenuRow(DesktopIcons.Actions.AddToPlaylist, DesktopStrings["add_to_playlist", "Add to playlist"], onClick = onAddToPlaylist) // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
         }
         if (signedIn || !isOffline) DesktopMenuDivider()
 
@@ -394,7 +395,7 @@ internal fun DesktopSongMenu(
                 onClick = onDownload,
             )
             downloaded -> DesktopMenuRow(
-                icon = DesktopIcons.Actions.Downloaded,
+                icon = DesktopIcons.Actions.Downloaded, // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
                 label = DesktopStrings["saved_to_downloads", "Saved to Downloads"],
                 tint = DesktopAccent,
                 value = DesktopStrings["delete", "Delete"],
@@ -407,10 +408,10 @@ internal fun DesktopSongMenu(
             )
         }
         ForkRemoveRows(song, onDismiss) // fork: Remove from cache / Remove from history, after Download as on the phone
-        if (!com.music.bitchord.data.navidrome.NavidromeRadio.isRadio(song.videoId)) DesktopMenuRow(DesktopIcons.Player.StartRadio, if (com.music.bitchord.data.navidrome.NavidromeSettings.isNavidromeId(song.videoId)) "Start radio (Instant Mix)" else DesktopStrings["start_radio", "Start radio"], onClick = onStartRadio)
-        DesktopMenuRow(DesktopIcons.Actions.PlayNext, DesktopStrings["play_next", "Play next"], onClick = onPlayNext)
+        if (!com.music.bitchord.data.navidrome.NavidromeRadio.isRadio(song.videoId)) DesktopMenuRow(DesktopIcons.Player.StartRadio, if (com.music.bitchord.data.navidrome.NavidromeSettings.isNavidromeId(song.videoId)) "Start radio (Instant Mix)" else DesktopStrings["start_radio", "Start radio"], onClick = onStartRadio) // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
+        DesktopMenuRow(DesktopIcons.Actions.PlayNext, DesktopStrings["play_next", "Play next"], onClick = onPlayNext) // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
         ForkPlayFromBestPartRowDesktop(song, onDismiss) // fork: "Play from the best part" (Prism, ForkCanvasMenuDesktop.kt)
-        DesktopMenuRow(DesktopIcons.Actions.PlayLast, DesktopStrings["add_to_queue", "Add to queue"], onClick = onAddToQueue)
+        DesktopMenuRow(DesktopIcons.Actions.PlayLast, DesktopStrings["add_to_queue", "Add to queue"], onClick = onAddToQueue) // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
         // What the player's content column shows, and the ways of reading the
         // lyrics: one row switches the column between the sheet and the queue,
         // named for whichever is not on screen; the translation the overflow used
@@ -427,7 +428,7 @@ internal fun DesktopSongMenu(
             }
             onTranslate?.let {
                 DesktopMenuRow(
-                    icon = DesktopIcons.Settings.Translate,
+                    icon = DesktopIcons.Settings.Translate, // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
                     label = DesktopStrings["d_translate", "Translate"],
                     enabled = translateEnabled,
                     selected = showingTranslation,
@@ -445,7 +446,7 @@ internal fun DesktopSongMenu(
             if (onSetLyricsOffset != null) ForkCanvasMenuRowsDesktop(song, onDismiss) // fork: the song's canvas choices and best part, the player's menu only (ForkCanvasMenuDesktop.kt)
             if (onSetLyricsOffset != null) {
                 DesktopMenuRow(
-                    icon = DesktopIcons.Settings.Tune,
+                    icon = DesktopIcons.Settings.Tune, // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
                     label = DesktopStrings["d_lyrics_offset", "Lyrics offset"],
                     value = forkDesktopLyricsOffsetLabel(song.videoId), // fork: both offsets, rule sign; was formatLyricsOffset(lyricsOffsetMs)
                 ) { pickingLyricsOffset = true }
@@ -460,27 +461,27 @@ internal fun DesktopSongMenu(
         if ((albumId != null && onOpenAlbum != null) || (artistId != null && onOpenArtist != null)) {
             DesktopMenuDivider()
             if (albumId != null && onOpenAlbum != null) {
-                DesktopMenuRow(DesktopIcons.Actions.ViewAlbum, DesktopStrings["open_album", "Open album"]) { onOpenAlbum(albumId) }
+                DesktopMenuRow(DesktopIcons.Actions.ViewAlbum, DesktopStrings["open_album", "Open album"]) { onOpenAlbum(albumId) } // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
             }
             if (artistId != null && onOpenArtist != null) {
-                DesktopMenuRow(DesktopIcons.Actions.ViewArtist, DesktopStrings["open_artist", "Open artist"]) { onOpenArtist(artistId) }
+                DesktopMenuRow(DesktopIcons.Actions.ViewArtist, DesktopStrings["open_artist", "Open artist"]) { onOpenArtist(artistId) } // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
             }
         }
         ForkSongInfoRow(song, onDismiss) // fork: the phone's Song Info, after Open artist as there
 
         DesktopMenuDivider()
         DesktopMenuRow(
-            icon = DesktopIcons.Player.SleepTimer,
+            icon = DesktopIcons.Player.SleepTimer, // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
             label = DesktopStrings["sleep_timer", "Sleep timer"],
             value = sleepTimerLabel(sleepTimerMinutes, sleepAfterTrack),
         ) { pickingSleepTimer = true }
         if (!forkQuick && !isOffline) { // fork: !forkQuick &&
-            DesktopMenuRow(DesktopIcons.Actions.Share, DesktopStrings["share", "Share"], onClick = onShare)
+            DesktopMenuRow(DesktopIcons.Actions.Share, DesktopStrings["share", "Share"], onClick = onShare) // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
         }
         if (onSetLyricsOffset != null) ForkCopyLogRow(song, onDismiss) // fork: the phone's Copy log, last, in the player's menu only
         onMore?.let {
             DesktopMenuDivider()
-            DesktopMenuRow(DesktopIcons.Settings.Tune, DesktopStrings["d_more", "More…"], onClick = it)
+            DesktopMenuRow(DesktopIcons.Settings.Tune, DesktopStrings["d_more", "More…"], onClick = it) // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
         }
     }
 }
@@ -678,7 +679,7 @@ private fun DesktopMenuHeader(title: String, onBack: () -> Unit) {
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(DesktopIcons.Navigation.ArrowBack, DesktopStrings["back", "Back"], tint = DesktopSecondary, modifier = Modifier.size(15.dp))
+        Icon(DesktopIcons.Navigation.ArrowBack, DesktopStrings["back", "Back"], tint = DesktopSecondary, modifier = Modifier.size(15.dp)) // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
         Spacer(Modifier.width(10.dp))
         Text(
             title,

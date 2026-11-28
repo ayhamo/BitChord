@@ -83,6 +83,110 @@ class ForkSettingsResetTest {
     }
 
     @Test
+    fun `reset settings keeps the sources, addons and yt-dlp path and resets the Listen Together button`() {
+        val main = main()
+        main.put("source_jiosaavn_enabled", "false")
+        main.put("source_addon-x_enabled", "true")
+        main.put("fork_addon_ua_addon-x", "Mozilla/5.0")
+        main.put("fork_addon_quality_addon-x", "LOSSLESS")
+        main.put("fork_addon_quality_options_addon-x", "a,b")
+        main.put("fork_ytdlp_path", "D:/tools/yt-dlp.exe")
+        main.put("fork_ytdlp_enabled", "true")
+        main.put("show_listen_together_button", "false")
+        main.put("listen_together_server", "wss://lt.example")
+
+        ForkSettingsReset.resetSettings(main, fork())
+
+        val left = main.keys().toSet()
+        for (kept in listOf(
+            "source_jiosaavn_enabled", "source_addon-x_enabled", "fork_addon_ua_addon-x", "fork_addon_quality_addon-x",
+            "fork_addon_quality_options_addon-x", "fork_ytdlp_path", "listen_together_server",
+        )) {
+            assertTrue(kept in left, kept)
+        }
+        assertFalse("fork_ytdlp_enabled" in left)
+        assertFalse("show_listen_together_button" in left)
+    }
+
+    @Test
+    fun `reset settings puts the Revived switches of the fork node back and leaves its other stores`() {
+        val fork = fork()
+        val switches = mapOf(
+            "use_old_explore_cards" to "true", "revived_artist_page" to "false", "window_buttons_style" to "WINDOWS",
+            "enable_old_top_music_player_style" to "true", "pip_on_close" to "true", "pip_lyrics" to "false",
+            "pip_pinned" to "false", "pip_bounds" to "1,2,300,200", ForkAppIconSettings.KEY to "LIGHT",
+        )
+        switches.forEach { (key, value) -> fork.put(key, value) }
+        // The canvas settings' own store and anything unknown: not this reset's to drop.
+        fork.put("canvas_order", "apple,tidal")
+        fork.put("some_future_store_entry", "x")
+
+        ForkSettingsReset.resetSettings(main(), fork)
+
+        assertEquals(setOf("canvas_order", "some_future_store_entry"), fork.keys().toSet())
+        // The real key names, through their owners' constants.
+        assertTrue(switches.keys.all { it in ForkSettingsReset.FORK_NODE_SETTINGS })
+    }
+
+    @Test
+    fun `a reset saved before a failed restart can be called off`() {
+        val main = main()
+        main.put("desktop_ui_scale_percent", "125")
+        ForkSettingsReset.schedule(ForkResetMode.ALL_DATA, main)
+        ForkSettingsReset.unschedule(main)
+        var cleared = false
+        assertNull(ForkSettingsReset.applyPending(main, fork(), allRoots()) { cleared = true })
+        assertEquals("125", main.get("desktop_ui_scale_percent", null))
+        assertFalse(cleared)
+        // The failure text says the reset is still saved and how to call it off.
+        val text = ForkSettingsReset.relaunchFailed("boom")
+        assertTrue("boom" in text && "saved" in text && "Cancel reset" in text, text)
+    }
+
+    @Test
+    fun `the resets are offered only in the portable app`() {
+        assertFalse(ForkSettingsReset.offered(null))
+        assertTrue(ForkSettingsReset.offered(temp.toPath()))
+    }
+
+    @Test
+    fun `reset all empties the cache's own folders and nothing outside them`() {
+        val cache = File(temp, "data/.cache/bitchord/media").apply { mkdirs() }
+        val inside = listOf(
+            "audio_ranges/abc.span", "audio_ranges/songs.index", "navidrome_preload/nd-1.flac",
+            "navidrome_lyrics/x.lrc", "fork_canvas/video/clip.mp4", "fork_canvas/choices.json", "home/home-v1.json",
+        ).map { File(cache, it).apply { parentFile.mkdirs(); writeText("cached") } }
+        // Not the reset's: a loose cache file (DesktopMediaCache.clear's), an unknown folder, and the
+        // downloads and offline copies outside the cache.
+        val loose = File(cache, "clip.mp4").apply { writeText("clip") }
+        val unknown = File(cache, "someone_elses/file.bin").apply { parentFile.mkdirs(); writeText("keep") }
+        val download = File(temp, "Music/BitChord/song.m4a").apply { parentFile.mkdirs(); writeText("audio") }
+        val offline = File(temp, "data/.local/share/bitchord/offline/song.flac").apply { parentFile.mkdirs(); writeText("audio") }
+
+        val freed = ForkSettingsReset.clearCacheFolders(cache.toPath())
+
+        assertTrue(inside.none { it.exists() })
+        assertEquals(inside.size * "cached".length.toLong(), freed)
+        for (name in ForkSettingsReset.CACHE_FOLDERS) assertTrue(File(cache, name).isDirectory, name)
+        assertTrue(loose.isFile && unknown.isFile && download.isFile && offline.isFile)
+    }
+
+    @Test
+    fun `reset all does not follow a link out of the cache`() {
+        val cache = File(temp, "cache").apply { mkdirs() }
+        val outside = File(temp, "precious").apply { mkdirs() }
+        val keep = File(outside, "song.flac").apply { writeText("audio") }
+        val linked = runCatching { Files.createSymbolicLink(File(cache, "fork_canvas").toPath(), outside.toPath()) }.isSuccess
+        val inner = File(cache, "audio_ranges").apply { mkdirs() }
+        val innerLinked = runCatching { Files.createSymbolicLink(File(inner, "link").toPath(), outside.toPath()) }.isSuccess
+        if (!linked && !innerLinked) return // no symbolic links on this file system / account
+
+        ForkSettingsReset.clearCacheFolders(cache.toPath())
+
+        assertTrue(keep.isFile)
+    }
+
+    @Test
     fun `reset all clears every node of this app and its caches, and nothing else`() {
         val main = main()
         main.put("google_accounts_v1.0", "a")

@@ -55,7 +55,7 @@ class ForkSpotifySync(
     private val tokens: ForkSpotifyTokenStore,
     private val kv: ForkSpotifyKv,
     files: ForkSpotifyFiles,
-    hands: ForkSpotifyYtHands,
+    private val hands: ForkSpotifyYtHands,
     /** Recent plays to fold into BitChord's stats; the cursor moves only after this returns. */
     private val foldPlays: suspend (List<ForkSpotifyPlay>) -> Unit,
     http: ForkSpotifyHttp = ForkSpotifyOkHttp(),
@@ -114,8 +114,12 @@ class ForkSpotifySync(
         val clientId = kv.getString(PENDING_CLIENT) ?: throw IllegalStateException("no sign-in in progress")
         val profile = api.exchange(clientId, code, verifier)
         clearPending()
-        // Another account than before: its likes, playlists and history are not this one's.
-        if (userId != null && userId != profile.id) forgetData()
+        // Another account than the one the kept data is for: its likes, playlists and history are not this one's.
+        // Asked of DATA_USER, which a disconnect keeps (USER_ID goes with the tokens), so a disconnect followed by
+        // another account's connect still forgets (audit 2026-11-28 #4).
+        val owner = kv.getString(DATA_USER) ?: userId
+        if (owner != null && owner != profile.id) forgetData()
+        kv.putString(DATA_USER, profile.id)
         kv.putString(USER_ID, profile.id)
         kv.putString(USER_NAME, profile.name)
         guards.values.forEach { it.reset() }
@@ -128,8 +132,13 @@ class ForkSpotifySync(
         kv.putString(PENDING_CLIENT, null)
     }
 
-    /** Forgets the tokens (and, with [forgetData], what the features kept). Copies on YouTube Music stay. */
-    fun disconnect(forgetData: Boolean = true) {
+    /**
+     * Forgets the tokens. What the features kept stays, tied to the Spotify account it is for, unless [forgetData]:
+     * both apps used to forget it on every disconnect, so reconnecting the same account made every mirrored playlist a
+     * second time on YouTube Music and folded the last plays into Replay again (audit 2026-11-28 #4). It is forgotten
+     * when [finishConnect] sees another account. Copies on YouTube Music stay either way.
+     */
+    fun disconnect(forgetData: Boolean = false) {
         tokens.saveTokens(null)
         tokens.revoked = false
         clearPending()
@@ -141,7 +150,8 @@ class ForkSpotifySync(
 
     private fun forgetData() {
         likes.forget(); playlists.forget(); recent.forget(); top.forget(); cache.forget()
-        ForkSpotifyFeature.entries.forEach { kv.putString(errKey(it), null); kv.putLong(lastKey(it), 0) }
+        ForkSpotifyFeature.entries.forEach { kv.putString(errKey(it), null); kv.putLong(lastKey(it), 0); kv.putString(ytKey(it), null) }
+        kv.putString(DATA_USER, null)
     }
 
     // ---- Switches
@@ -149,8 +159,33 @@ class ForkSpotifySync(
     fun isOn(f: ForkSpotifyFeature): Boolean = kv.getLong(onKey(f), 0) == 1L
 
     fun setOn(f: ForkSpotifyFeature, on: Boolean) {
+        // Turned back on after it stopped for another YouTube Music account: the listener starts over in this one.
+        if (on && kv.getString(errKey(f)) == ForkSpotifyError.OTHER_YT_ACCOUNT) {
+            when (f) {
+                ForkSpotifyFeature.LIKES -> likes.forget()
+                ForkSpotifyFeature.PLAYLISTS -> playlists.forget()
+                else -> Unit
+            }
+            kv.putString(ytKey(f), null)
+            kv.putString(errKey(f), null)
+        }
         kv.putLong(onKey(f), if (on) 1 else 0)
         if (on) guard(f).reset()
+    }
+
+    /**
+     * The likes and the playlists write to one YouTube Music account: the first run notes which ([ForkSpotifyYtHands.accountKey],
+     * hashed), and a later run as another account or brand channel stops with [ForkSpotifyError.OtherYouTubeAccount]
+     * instead of marking every copy deleted, sending that account's likes to Spotify and making copies in the wrong
+     * library (audit 2026-11-28 #6). An account that can't be told passes, as before.
+     */
+    private suspend fun checkYtAccount(f: ForkSpotifyFeature) {
+        val current = hands.accountKey()?.takeIf { it.isNotBlank() }?.let(::accountHash) ?: return
+        when (kv.getString(ytKey(f))) {
+            null -> kv.putString(ytKey(f), current)
+            current -> Unit
+            else -> throw ForkSpotifyError.OtherYouTubeAccount()
+        }
     }
 
     /** The counts shown before "Liked songs both ways" is turned on. */
@@ -178,6 +213,7 @@ class ForkSpotifySync(
             if (!guard.mayRun()) return@withLock
             val daily = !scheduled || unmetered
             try {
+                if (f in YT_WRITERS) checkYtAccount(f)
                 when (f) {
                     ForkSpotifyFeature.RECENT -> recent.sync(foldPlays)
                     ForkSpotifyFeature.TOP -> if (!scheduled || top.due(now)) top.refresh(now)
@@ -199,6 +235,8 @@ class ForkSpotifySync(
                 kv.putString(errKey(f), e.message)
             } catch (e: ForkSpotifyError.NotConnected) {
                 kv.putString(errKey(f), e.message)
+            } catch (e: ForkSpotifyError.OtherYouTubeAccount) {
+                kv.putString(errKey(f), e.message)
             } catch (e: Exception) {
                 guard.failed(e)
                 kv.putString(errKey(f), "${e.javaClass.simpleName}: ${e.message}")
@@ -208,8 +246,8 @@ class ForkSpotifySync(
     /** Songs matched since are put in their copies and liked, without asking Spotify (cheap; any time). */
     suspend fun placeMatched() {
         if (!connected) return
-        if (isOn(ForkSpotifyFeature.PLAYLISTS)) running.getValue(ForkSpotifyFeature.PLAYLISTS).withLock { runCatching { playlists.reapply() } }
-        if (isOn(ForkSpotifyFeature.LIKES)) running.getValue(ForkSpotifyFeature.LIKES).withLock { runCatching { likes.placeMatched() } }
+        if (isOn(ForkSpotifyFeature.PLAYLISTS)) running.getValue(ForkSpotifyFeature.PLAYLISTS).withLock { runCatching { checkYtAccount(ForkSpotifyFeature.PLAYLISTS); playlists.reapply() } }
+        if (isOn(ForkSpotifyFeature.LIKES)) running.getValue(ForkSpotifyFeature.LIKES).withLock { runCatching { checkYtAccount(ForkSpotifyFeature.LIKES); likes.placeMatched() } }
     }
 
     fun status(): ForkSpotifyStatus {
@@ -231,6 +269,15 @@ class ForkSpotifySync(
         const val DAILY_MS = 20 * 3_600_000L
         private const val USER_ID = "spotify_user_id"
         private const val USER_NAME = "spotify_user_name"
+        /** The Spotify account the kept feature data is for; kept across a disconnect (audit 2026-11-28 #4). */
+        private const val DATA_USER = "spotify_data_user"
+        private val YT_WRITERS = setOf(ForkSpotifyFeature.LIKES, ForkSpotifyFeature.PLAYLISTS)
+        private fun ytKey(f: ForkSpotifyFeature) = "spotify_yt_account_${f.key}"
+
+        /** The account key as stored: a hash, so the preferences hold no account id. */
+        internal fun accountHash(key: String): String =
+            java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
+                .take(12).joinToString("") { "%02x".format(it) }
         private const val LAST_RUN = "spotify_last_run"
         private const val PENDING_VERIFIER = "spotify_pending_verifier"
         private const val PENDING_STATE = "spotify_pending_state"

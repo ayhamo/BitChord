@@ -54,7 +54,7 @@ object ForkAppleAnalysis {
     val VOCAL_LEVEL = mapOf("none" to 0.0, "very-low" to 0.05, "low" to 0.3, "medium" to 0.4, "high" to 0.7, "very-high" to 0.9)
 
     /** Rule 5.6's analysis-version suffix (rule 6): a change to rule 3, 4 or 5 raises it. */
-    const val VERSION_SUFFIX = "+apple1"
+    const val VERSION_SUFFIX = "+apple2" // +apple2 (2026-11-28): rule 5.8, a field Apple doesn't give keeps ours
 
     /**
      * Lays a song's Apple-made fields (rule 5.1 grid, 5.2 beat tracks, 5.4 key, 5.5 vocals) over its
@@ -369,10 +369,13 @@ object ForkAppleAnalysis {
         val ib = interval(b)
         val down = LinkedHashSet<Double>()
         for (bar in bars) {
-            if (bar < from - ib / 2 || bar > to + ib / 2) continue
             var best = b[0]
             for (t in b) if (abs(t - bar) < abs(best - bar)) best = t
-            down.add(best)
+            // (audit 2026-11-28, apple-analysis.md 5.2, blob 66b20551; the extension's 36ce434): a bar counts
+            // only when a beat of the window is within half a beat of it. The old test kept every bar within
+            // half a beat of the window's span, so a bar just outside a window that starts or ends off the
+            // first or last beat was moved onto that edge beat, a false downbeat.
+            if (abs(best - bar) <= ib / 2) down.add(best)
         }
         var regular = 0
         for (i in 1 until b.size) if (abs(b[i] - b[i - 1] - ib) <= ib * 0.1) regular++
@@ -437,32 +440,47 @@ object ForkAppleAnalysis {
         val headBeats: ForkV2Analysis.BeatSide?,
         val tailBeats: ForkV2Analysis.BeatSide?,
         val key: Key?,
-        val vocals: List<ForkV2Analysis.VocalWindow>,
+        /** Null: Apple gives no `vocalActivity` (our vocal model's mask stands, rule 5.8). */
+        val vocals: List<ForkV2Analysis.VocalWindow>?,
         var appleAnalysis: Source? = null,
     ) {
-        /** These fields onto [a] (the rest of [a] is our own copy's, rule 5.6). */
+        /**
+         * These fields onto [a] (the rest of [a] is our own copy's, rule 5.6). Rule 5.8 (2026-11-28, the
+         * extension's 60bdfe9 `merge`): a field Apple gives none of (no usable key, too few beats for
+         * `tailGrid` or a beat track, no vocal activity) is left as ours, and the key's three fields go
+         * together. Before, a missing key or tail grid cleared ours.
+         */
         fun applyTo(a: ForkV2Analysis) {
             a.bpm = grid.bpm
             a.beatIntervalSec = grid.beatIntervalSec
             a.firstDownbeatSec = grid.firstDownbeatSec
             a.gridConfidence = grid.gridConfidence
-            a.tailGrid = tailGrid
-            a.tailGridKnown = true
-            a.headBeats = headBeats
-            a.tailBeats = tailBeats
+            if (tailGrid != null) {
+                a.tailGrid = tailGrid
+                a.tailGridKnown = true
+            }
+            headBeats?.let { a.headBeats = it }
+            tailBeats?.let { a.tailBeats = it }
             if (key != null) {
                 a.keyName = key.keyName
                 a.camelotNum = key.camelotNum
                 a.camelotLetter = key.camelotLetter
                 a.keyConfidence = key.keyConfidence
-            } else {
-                a.keyName = null
-                a.camelotNum = 0
-                a.camelotLetter = '\u0000'
-                a.keyConfidence = 0.0
             }
-            if (vocals.isNotEmpty()) a.vocals = vocals.toMutableList()
+            if (!vocals.isNullOrEmpty()) a.vocals = vocals.toMutableList()
         }
+    }
+
+    /** Rule 5.8: which of our models still run for a song of [durationSec] Apple's analysis [m] was taken for. */
+    class Missing(val beats: Boolean, val vocals: Boolean)
+
+    /** Rule 5.8 (the extension's `missing`): the beat model when a beat field is none, the vocal model when the vocals are. */
+    fun missing(m: Mapped, durationSec: Double): Missing {
+        val long = durationSec > BEAT_WINDOW_SEC
+        return Missing(
+            beats = m.headBeats == null || (long && (m.tailGrid == null || m.tailBeats == null)),
+            vocals = m.vocals == null,
+        )
     }
 
     /** Rule 5: Apple's analysis moved by [offsetSec] over a song of [durationSec]; null when it has no grid. */
@@ -478,7 +496,7 @@ object ForkAppleAnalysis {
             headBeats = track(beats, bars, 0.0, min(durationSec, BEAT_WINDOW_SEC)),
             tailBeats = if (durationSec > BEAT_WINDOW_SEC) track(beats, bars, tailFrom, durationSec) else null,
             key = keyOf(a),
-            vocals = vocalsOf(a, offsetSec, vocalWindows),
+            vocals = if (a.vocalActivity == null) null else vocalsOf(a, offsetSec, vocalWindows), // (none: ours, rule 5.8)
         )
     }
 

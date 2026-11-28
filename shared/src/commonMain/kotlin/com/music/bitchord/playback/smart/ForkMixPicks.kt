@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.update
  * Fork: the Automix overview's picks per pair of songs, as in the YouTube Music extension
  * (`crossfade.js` `pairPicks`, `automix-overview.js`): a style (Auto, Loop, Blend, Filter, Fade) and a
  * length (Auto, 4 to 32 bars), kept for the next time the same two songs meet, for the last
- * [MAX_PICKS] pairs.
+ * [ForkV2MixOverride.MAX_UNLOCKED] unlocked pairs (the store's cap).
  *
  * Only Automix v2 reads them ([AutomixStyle.V2]): it plans in fork code
  * ([com.music.bitchord.playback.smart.automixv2.ForkV2Automix]), so upstream's planner stays

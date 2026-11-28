@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -56,13 +57,23 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.model.Song
@@ -115,7 +126,40 @@ internal fun forkPublishWideSong(song: Song) {
 internal class ForkLyricsChrome {
     var bodyActive by mutableStateOf(false)
     var headerHovered by mutableStateOf(false)
+
+    /** The lyric list's least top padding, under the title header ([ForkWideLyricsBody]); 0 with no header. */
+    var listTop by mutableStateOf(0.dp)
 }
+
+/** The soft edge's height ([forkLyricEdges]), under the header and at the viewport's foot. */
+private val FORK_LYRIC_FADE = 28.dp
+
+/** PlayerLyrics' GLOW_ROOM: each lyric row's own inset for its halo, which the list's padding hands back. */
+private val FORK_LYRIC_ROW_GLOW = 10.dp
+
+/**
+ * LyricsPanel's top padding (upstream's [upstream]) inside the PC's lyric pane: at least [ForkLyricsChrome.listTop],
+ * so the first lines start under the title header and its faded edge rather than behind them. The header covered
+ * them since the half-viewport opening padding was dropped there (Revived 8bea6e29; audit 2026-11-28 area 3 #9).
+ * The padding is the header's full height whether it is up or not, so the header showing on hover never moves the
+ * lines; later lines are centred by the lyric engine as before, which the top padding does not reach.
+ */
+@Composable
+@ReadOnlyComposable
+internal fun forkLyricListTop(upstream: Dp): Dp {
+    val top = LocalForkLyricsChrome.current?.listTop ?: return upstream
+    return if (top > upstream) top else upstream
+}
+
+/**
+ * The keys that move keyboard focus or the list (Tab, the arrows, Page Up / Down): only these show the lyric frame's
+ * footer and header for keyboard use. Any key did, so a media key or a shortcut pressed with focus inside the frame
+ * pinned them open until focus left it (audit 2026-11-28 area 3 #8).
+ */
+internal fun forkLyricsNavKey(key: Key): Boolean = key == Key.Tab || key == Key.DirectionUp || key == Key.DirectionDown ||
+    key == Key.DirectionLeft || key == Key.DirectionRight || key == Key.PageUp || key == Key.PageDown
+
+private fun forkLyricsNavKey(e: KeyEvent): Boolean = e.type == KeyEventType.KeyDown && forkLyricsNavKey(e.key)
 
 /**
  * Non-null only inside the PC's own player layouts. Upstream's LandscapeLyricsPane hands over to
@@ -164,7 +208,7 @@ internal fun Modifier.forkLyricEdges(
     if (edge >= size.height) return@drawWithContent
     val bleed = PLAYER_GUTTER.toPx()
     val bounds = Rect(-bleed, edge, size.width + bleed, size.height)
-    val fade = minOf(28.dp.toPx(), bounds.height / 2f)
+    val fade = minOf(FORK_LYRIC_FADE.toPx(), bounds.height / 2f)
     drawIntoCanvas { canvas ->
         canvas.saveLayer(bounds, Paint())
         clipRect(left = bounds.left, top = edge, right = bounds.right) {
@@ -222,7 +266,16 @@ internal fun ForkLyricsFrame(
                 if (!it.hasFocus) keyboardFocused = false
                 else if (entered && !hovered) keyboardFocused = true
             }
-            .onPreviewKeyEvent { keyboardFocused = true; false }
+            .onPreviewKeyEvent { if (forkLyricsNavKey(it)) keyboardFocused = true; false }
+            // the pointer back over the frame: hover decides again, not a key pressed earlier
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val e = awaitPointerEvent(PointerEventPass.Initial)
+                        if (e.type == PointerEventType.Move || e.type == PointerEventType.Press) keyboardFocused = false
+                    }
+                }
+            }
             .focusable(),
         content = {
             Layout(
@@ -343,6 +396,12 @@ internal fun ForkWideLyricsBody(
         label = "forkLyricsHeader",
     )
     var headerHeight by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    // the list starts under the header and its faded edge (each row's glow inset handed back), header or not on screen
+    SideEffect {
+        chrome.listTop = if (header == null || headerHeight == 0) 0.dp
+        else with(density) { headerHeight.toDp() } + FORK_LYRIC_FADE - FORK_LYRIC_ROW_GLOW
+    }
     CompositionLocalProvider(LocalForkLyricsChrome provides chrome) {
         Box(modifier.fillMaxSize()) {
             Box(

@@ -158,7 +158,7 @@ object PlaylistSync {
     /**
      * Queues a check to run as soon as its conditions allow.
      *
-     * @param approvedId the playlist whose batch over [ASK_ABOVE] is fetched (only that one), replacing a
+     * @param approvedId (fork: was approved, every batch) the playlist whose batch over [ASK_ABOVE] is fetched (only that one), replacing a
      *   check still waiting so that the answer is not lost to one that won't.
      */
     fun checkNow(context: Context, approvedId: String? = null) { // fork: was approved: Boolean, which approved every playlist's batch
@@ -291,7 +291,7 @@ object PlaylistSync {
             if (AppSettings.downloadLikedSongs.value && (approvedId == null || approvedId == YtMusicRepository.LIKED_MUSIC)) { // fork: another playlist's approval leaves Liked alone
                 if (!AppSettings.downloadsAllowedNow || !checkLiked(context, approvedId == YtMusicRepository.LIKED_MUSIC, likedOnly)) whole = false // fork: was approved
             }
-            if (whole && !likedOnly && !approved) prefs(context).edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
+            if (whole && !likedOnly && !approved) prefs(context).edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply() // fork: && !approved, an approval checks one playlist
         } finally {
             running.unlock()
         }
@@ -493,7 +493,7 @@ object PlaylistSync {
             .onFailure { Log.w(TAG, "playlist update not posted: ${it.message}") }
     }
 
-    private fun askNotification(context: Context, id: Int, recordId: String, playlist: String, count: Int): Notification {
+    private fun askNotification(context: Context, id: Int, recordId: String, playlist: String, count: Int): Notification { // fork: + recordId
         val approve = PendingIntent.getBroadcast(
             context,
             id,

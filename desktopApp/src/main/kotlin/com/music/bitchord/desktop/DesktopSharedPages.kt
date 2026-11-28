@@ -10,7 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
-import com.music.bitchord.desktop.forkicons.DesktopIcons
+import com.music.bitchord.desktop.forkicons.DesktopIcons // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
 import com.music.bitchord.ui.icons.BitChordIcons
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -233,7 +233,7 @@ internal fun DesktopLibrarySortMenu() {
     var open by remember { mutableStateOf(false) }
     Box {
         DesktopToolbarButton(onClick = { open = true }) {
-            Icon(DesktopIcons.Navigation.Sort, DesktopStrings["sort_library", "Sort library"], tint = Color.White)
+            Icon(DesktopIcons.Navigation.Sort, DesktopStrings["sort_library", "Sort library"], tint = Color.White) // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
         }
         ForkDropdownMenu(expanded = open, onDismissRequest = { open = false }) { // fork: was DropdownMenu; Revived's dropdown glass (ForkSurfaces)
             LibrarySort.entries.forEach { option ->
@@ -248,7 +248,7 @@ internal fun DesktopLibrarySortMenu() {
                         )
                     },
                     trailingIcon = if (option == sort) {
-                        { Icon(DesktopIcons.Actions.Check, contentDescription = null) }
+                        { Icon(DesktopIcons.Actions.Check, contentDescription = null) } // fork: icon (Revived's forkicons.DesktopIcons, was Material Icons)
                     } else {
                         null
                     },

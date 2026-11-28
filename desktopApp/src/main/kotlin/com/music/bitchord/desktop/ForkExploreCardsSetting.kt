@@ -14,7 +14,7 @@ import java.util.prefs.Preferences
  * phone's Explore never changes. Saved in the fork switches' Preferences node; off until changed.
  */
 internal object ForkExploreCardsSetting {
-    private const val KEY_OLD_CARDS = "use_old_explore_cards"
+    internal const val KEY_OLD_CARDS = "use_old_explore_cards"
 
     const val TITLE = "Use old Explore cards"
     const val SUBTITLE = "Bring back the v1.7 gradient cards with angled cover art in Moods & moments and Genres"

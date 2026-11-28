@@ -34,9 +34,9 @@
 
 #include <jni.h>
 
-#include <iomanip>
-#include <locale>
-#include <sstream>
+#include <iomanip> // fork: AppendNumber's locale-safe stream
+#include <locale> // fork
+#include <sstream> // fork
 #include <string>
 #include <vector>
 

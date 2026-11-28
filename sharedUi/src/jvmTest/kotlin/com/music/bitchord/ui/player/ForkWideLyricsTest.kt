@@ -1,9 +1,11 @@
 package com.music.bitchord.ui.player
 
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -86,5 +88,27 @@ class ForkWideLyricsTest {
         assertEquals(300.dp, forkVideoSidebarWidth(800.dp))
         assertEquals(360.dp, forkVideoSidebarWidth(1440.dp))
         assertEquals(450.dp, forkVideoSidebarWidth(2400.dp))
+    }
+
+    /** Audit 2026-11-28 area 3 #8: only keys that move focus or the list show the lyric frame's footer for the keyboard. */
+    @Test fun onlyNavigationKeysCountAsKeyboardUse() {
+        for (k in listOf(Key.Tab, Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight, Key.PageUp, Key.PageDown)) {
+            assertTrue(forkLyricsNavKey(k), "$k")
+        }
+        for (k in listOf(Key.Spacebar, Key.MediaPlayPause, Key.A, Key.CtrlLeft, Key.Enter, Key.Escape)) {
+            assertFalse(forkLyricsNavKey(k), "$k")
+        }
+    }
+
+    /** Audit 2026-11-28 area 3 #7: the watch layout's video is not shrunk on a pause; elsewhere the sleeve's scale stands. */
+    @Test fun theWatchLayoutKeepsItsVideoFullSize() {
+        assertEquals(0.88f, forkVideoArtScale(0.88f))
+        ForkVideoWatchStage.shown = true
+        try {
+            assertEquals(1f, forkVideoArtScale(0.88f))
+            assertEquals(1f, forkVideoArtScale(0.94f))
+        } finally {
+            ForkVideoWatchStage.shown = false
+        }
     }
 }

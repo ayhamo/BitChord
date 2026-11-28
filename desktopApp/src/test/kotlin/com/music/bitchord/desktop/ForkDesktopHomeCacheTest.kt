@@ -62,6 +62,29 @@ class ForkDesktopHomeCacheTest {
         assertFalse(text.contains("tok") || text.contains("u=me"))
     }
 
+    @Test fun `one account's brand channels each have their own page`() {
+        val own = ForkDesktopHomeCache.cacheIdentity("true/acc1", null)
+        val brand = ForkDesktopHomeCache.cacheIdentity("true/acc1", "UCbrand")
+        assertEquals("true/acc1", own)
+        assertEquals("true/acc1", ForkDesktopHomeCache.cacheIdentity("true/acc1", " "))
+        assertFalse(own == brand)
+        ForkDesktopHomeCache.write(file, brand, listOf(shelf("Brand picks")))
+        assertTrue(ForkDesktopHomeCache.read(file, own).isEmpty())
+        assertTrue(ForkDesktopHomeCache.read(file, ForkDesktopHomeCache.cacheIdentity("true/acc1", "UCother")).isEmpty())
+        assertEquals(listOf("Brand picks"), ForkDesktopHomeCache.read(file, brand).map { it.title })
+    }
+
+    @Test fun `the page lives in its own folder, out of the media cache trim's top-level files`() {
+        // DesktopMediaCache.trim() and clear() list only the cache folder's regular files.
+        assertEquals("home", ForkDesktopHomeCache.FOLDER)
+        assertTrue(ForkDesktopHomeCache.FOLDER in ForkSettingsReset.CACHE_FOLDERS)
+        val nested = dir.resolve(ForkDesktopHomeCache.FOLDER).resolve("home-v1.json")
+        ForkDesktopHomeCache.write(nested, "id", listOf(shelf("Quick picks")))
+        assertTrue(Files.isRegularFile(nested))
+        val topLevel = Files.list(dir).use { s -> s.filter(Files::isRegularFile).toList() }
+        assertFalse(nested in topLevel)
+    }
+
     @Test fun `an empty, oversized or foreign file reads as nothing`() {
         assertTrue(ForkDesktopHomeCache.read(dir.resolve("missing.json"), "id").isEmpty())
         Files.writeString(file, "{not json")

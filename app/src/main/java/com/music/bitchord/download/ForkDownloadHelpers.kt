@@ -35,20 +35,11 @@ internal fun DownloadStore.forkTakeUtf8(text: String, maxBytes: Int): String {
 /** fork: see [forkTakeUtf8]. */
 internal const val FORK_MAX_STEM_BYTES = 200
 
-/**
- * fork: [name], or the first "stem (2).ext", "stem (3).ext"… that [taken] says is free. Two
- * tracks that come to the same file name ("Intro" on two releases) can finish at once on two
- * workers, and the second rename used to replace the first's file.
+/*
+ * (Audit 2026-11-28 item 23: the commit-time rename `forkFreeName` is gone. Since v1.10.1 upstream's
+ * `DownloadStore.reserveAndBegin` reserves a name no other worker holds and no file has before `begin`
+ * runs, and is `begin`'s only caller, so the rename never picked another name; `commitNow` is upstream's.)
  */
-internal fun DownloadStore.forkFreeName(name: String, taken: (String) -> Boolean): String {
-    if (!taken(name)) return name
-    val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
-    val stem = name.substring(0, dot)
-    val extension = name.substring(dot)
-    var n = 2
-    while (taken("$stem ($n)$extension")) n++
-    return "$stem ($n)$extension"
-}
 
 /**
  * fork: a `.part` of this download's own. Two tracks that come to the same file name ("Intro" on two
@@ -61,6 +52,22 @@ internal fun DownloadStore.forkPartFile(folder: File, stem: String): File {
         ?.forEach { it.delete() }
     return File(folder, "$stem.${System.nanoTime()}.part")
 }
+
+/**
+ * fork (audit 2026-11-28 item 19): the jobs `Downloads.onStopped` puts back in the queue. v1.10.1 keeps every
+ * row with a durable job Queued for its recovery worker, and since every enqueue writes one, the fork's
+ * "Stopped by Android; tap to retry" was never shown. When Android itself refused or ended the foreground
+ * ([refused]: `DownloadService.promote` refused, or `onTimeout` once the day's data-sync budget is used up,
+ * Android 15+, shared with `ForkOfflineService`), the recovery worker's `setForeground` is refused under the
+ * same budget, so the rows sat "Queued" with no reason and a tap did nothing (`enqueue` returns on an id still
+ * pending). Then none is kept: every row fails with the fork's reason and a tap starts it again. Any other
+ * stop keeps upstream's recovery.
+ */
+internal fun Downloads.forkRecoverable(
+    ids: Collection<String>,
+    jobs: Map<String, PendingDownload>,
+    refused: Boolean,
+): List<PendingDownload> = if (refused) emptyList() else recoverableDownloads(ids, jobs)
 
 /**
  * fork: release [id]'s tracks (its record and what its own tap asked for, [requested]) that are

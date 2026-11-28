@@ -227,6 +227,7 @@ internal fun ForkPlayerMiscRows() {
         ForkPlayerSettings::setHideSongStatus,
     )
     ForkPipOnCloseRow() // picture in picture on close (ForkPipSettings)
+    ForkShortcutsSettingsRow() // the Ctrl+/ list, for a layout that cannot type Ctrl+/ (ForkShortcuts)
 }
 
 /** Under "Animated canvas": the phone's "Auto-hide player controls" (its Spotify Canvas page). */

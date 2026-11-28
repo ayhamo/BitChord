@@ -76,6 +76,7 @@ fun main() {
     ForkPlaylistSync.install() // fork: "Keep playlists updated"
     ForkSpotifyWebPc.install() // fork: Spotify Web API sync timer (ForkSpotifyWebPc)
     ForkPaxSenixKey.install() // fork: the PaxSenix API key, before any lyrics are asked for
+    com.music.bitchord.data.innertube.ForkArtistStats.plainSubscriberCount = true // fork: the artist header's subscriber count as YouTube sends it now (ForkArtistStats)
     // fork: the Apple Music token backup's store (ForkAppleTokenBackup); "token" in the key keeps it out of backups
     com.music.bitchord.data.canvas.ForkAppleTokenBackup.store = object : com.music.bitchord.data.canvas.ForkAppleTokenBackup.Store {
         override fun read(): String? = DesktopPersistence().string("fork_apple_token_backup").ifEmpty { null }
@@ -95,7 +96,7 @@ private fun desktopMain() = application {
             state.isMinimized = false
         }
     }
-    LaunchedEffect(visible, state.isMinimized) { ForkMemoryTrim.whileAway(!visible || state.isMinimized) } // fork: covers dropped while away (Revived a6b5311c)
+    LaunchedEffect(visible, ForkPip.hidesMain, state.isMinimized) { ForkMemoryTrim.whileAway(!visible || ForkPip.hidesMain || state.isMinimized) } // fork: covers dropped while away (Revived a6b5311c); hidden behind picture in picture counts as away
     // Hoisted so the player can fill the screen and the caption buttons can maximize — see
     // [DesktopWindowMode]. Fullscreen on Windows is a native borderless window that covers the
     // taskbar, so it needs no placement change here; only ordinary maximize does.
@@ -211,7 +212,7 @@ private fun desktopMain() = application {
             LocalDesktopWindowActions provides actions,
             LocalDesktopWindowScope provides this,
             LocalDensity provides ForkUiScale.density(), // fork: the UI scale setting (Desktop Revived 8782585b)
-            com.music.bitchord.ui.LocalForkLyricsOnScreen provides ForkLyricsUnfocused.provided(visible, state.isMinimized), // fork: lyrics may keep moving unfocused (ForkLyricsUnfocused)
+            com.music.bitchord.ui.LocalForkLyricsOnScreen provides ForkLyricsUnfocused.provided(visible && !ForkPip.hidesMain, state.isMinimized), // fork: lyrics may keep moving unfocused (ForkLyricsUnfocused); not behind picture in picture
         ) {
             ForkFirstFrameProbe() // fork: logs the first frame, and lets deferred start-up work go (ForkStartup)
             ForkFlyoutHost { BitChordDesktopApp() } // fork: was BitChordDesktopApp(); the window's Escape stack and focus restore (ForkFlyoutHost)

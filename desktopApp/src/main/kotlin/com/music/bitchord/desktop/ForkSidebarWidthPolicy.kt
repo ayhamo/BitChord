@@ -51,6 +51,16 @@ internal object ForkSidebarWidthPolicy {
 
     fun isDrawerVisible(windowWidthDp: Float, drawerRequested: Boolean): Boolean =
         shouldUseRail(windowWidthDp) && drawerRequested
+
+    /**
+     * Fork: whether the full list's collapse chevron is offered. On the Search page the inline
+     * sidebar is drawn full even where the rail applies (its field is the page's input,
+     * [ForkSidebarCollapse]); there the chevron could not fold it, and in a narrow window it opened
+     * the drawer, a second full sidebar over the first (audit area 1, item 6). The drawer's own copy
+     * keeps it, to close itself.
+     */
+    fun showsCollapseChevron(rail: Boolean, onSearchPage: Boolean, inDrawer: Boolean): Boolean =
+        inDrawer || !(rail && onSearchPage)
 }
 
 /**
@@ -83,7 +93,7 @@ internal fun ForkInlineSidebar(windowWidthDp: Float, sidebar: @Composable () -> 
 /**
  * Revived's Task-Manager-style drawer (`DesktopFrame`, DesktopApp.kt v1.10.1): a scrim and the full
  * sidebar sliding in over the page, with no reflow under it. A click on the scrim, on any row of
- * the drawer or on its chevron closes it; widening the window past the breakpoint closes it too.
+ * the drawer or on its chevron, or Escape, closes it; widening the window past the breakpoint closes it too.
  */
 @Composable
 internal fun BoxScope.ForkSidebarDrawerHost(windowWidthDp: Float, sidebar: @Composable () -> Unit) {
@@ -92,6 +102,9 @@ internal fun BoxScope.ForkSidebarDrawerHost(windowWidthDp: Float, sidebar: @Comp
     val visible = ForkSidebarWidthPolicy.isDrawerVisible(windowWidthDp, requested)
     // Resizing back to desktop width must not reopen a stale drawer later.
     LaunchedEffect(narrow) { if (!narrow) ForkSidebarDrawer.close() }
+    // Escape closes it, as Revived's drawer; on the window's Escape stack below any menu opened from
+    // it, and not a modal, so the keyboard shortcuts still work (audit area 1, item 7).
+    if (visible) ForkRegisterFlyout(ForkFlyoutLayer.SIDEBAR_DRAWER, onDismiss = ForkSidebarDrawer::close)
     AnimatedVisibility(visible = visible, enter = fadeIn(tween(150)), exit = fadeOut(tween(120))) {
         Box(
             Modifier
