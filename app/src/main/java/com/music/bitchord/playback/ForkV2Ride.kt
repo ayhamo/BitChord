@@ -41,6 +41,17 @@ internal object ForkV2Ride {
     private val frame = ForkV2Transition.Frame()
 
     /**
+     * The blend's trim for an Automix v2 plan: equal power, `1/sqrt(rise + fall)` (mix-file.md "A while B is held",
+     * the PC's `djShape`). Upstream v1.10.1 made its own trim `1/(rise + fall)` (a full-scale guarantee for its
+     * correlated bass swaps), 3 dB deeper with both faders up: that dip would break the rulebook's level, so v2 keeps
+     * the fork's pre-v1.10.1 trim; classic and preset blends take upstream's.
+     */
+    fun equalPowerHeadroom(incomingGain: Float, outgoingGain: Float): Float {
+        val sum = incomingGain.coerceAtLeast(0f) + outgoingGain.coerceAtLeast(0f)
+        return if (sum <= 1f) 1f else 1f / kotlin.math.sqrt(sum)
+    }
+
+    /**
      * Aims both sides' shelves and cuts at [progress]; under a glide also the speed of [out] / [into]
      * (null: that side is not aimed in this pass, see the controller's `rideFilters`).
      */

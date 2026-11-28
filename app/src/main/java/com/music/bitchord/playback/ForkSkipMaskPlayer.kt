@@ -61,9 +61,16 @@ private class ForkSkipMaskPlayer(
     private fun announce() {
         val item = currentMediaItem
         val metadata = mediaMetadata
+        // v1.10.1's [StableSessionPlayer] re-reads this player only on onEvents.
+        val events = Player.Events(
+            androidx.media3.common.FlagSet.Builder()
+                .addAll(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_MEDIA_METADATA_CHANGED)
+                .build(),
+        )
         listeners.forEach {
             it.onMediaItemTransition(item, Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)
             it.onMediaMetadataChanged(metadata)
+            it.onEvents(this, events)
         }
     }
 
@@ -119,8 +126,11 @@ internal fun Player.forkMasked(crossfade: CrossfadeController): Player = ForkSki
  * this (audit 2026-11-24, 3B #1).
  */
 @androidx.annotation.OptIn(UnstableApi::class)
-internal inline fun <reified T : Player> Player?.forkUnmasked(): T? =
-    this as? T ?: (this as? ForwardingPlayer)?.wrappedPlayer as? T
+internal inline fun <reified T : Player> Player?.forkUnmasked(): T? {
+    // v1.10.1 (b826aa5a): the session holds a [StableSessionPlayer] facade over the mask.
+    val player = (this as? StableSessionPlayer)?.forkDelegate ?: this
+    return player as? T ?: (player as? ForwardingPlayer)?.wrappedPlayer as? T
+}
 
 /** The item Previous goes to, or unset when it only restarts this one (Media3's 3 s rule). */
 internal fun Player.forkPreviousTarget(): Int =
