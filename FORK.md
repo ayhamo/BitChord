@@ -341,6 +341,7 @@ The earlier round (7cc53e21) had already brought `SettingsSheet.kt`, `SongAction
 | `ui/screens/SettingsSheet.kt` `version` | `+ ForkAppBuild.suffix` (" (build N)") on the version Settings shows |
 | `.github/workflows/android.yml` (SDK packages, 2026-11-26) | `platforms;android-36` installed beside `android-37.0` (`:shared` and `:sharedUi` compile against 36, as `docker/Dockerfile` has it); AGP downloaded it on every run (audit 2026-11-26 3b #4) |
 | `.github/workflows/android.yml` (build number) | `-Pbitchord.build="$GITHUB_RUN_NUMBER"` for the release APKs; a `Build: N` line in the notes |
+| `.github/workflows/deploy-backend.yml` (repo guard, 2026-11-29) | The `deploy` job runs only in `kushagrasinghx/BitChord`: it deploys upstream's Oracle VM, and the fork has none of its `ORACLE_*` secrets, so it failed with an empty host on the first push after the v1.10.1 merge touched `backend/`. The Go `test` job still runs |
 | `playback/PlaybackService.kt` (from the Android audit) | `setBitmapLoader(forkBitmapLoader)`; `resolveForCast` adds the login; `onMixPositionJump` and `onDacVolumeChanged` read `SessionPlayer` behind the mask player; AutoPlay returns on a station |
 | `playback/PlayerConnection.kt` | `toMediaItem`: `atRest` on the address and cover, since any app can read an item's metadata |
 | `playback/cast/CastPlayback.kt`, `playback/PartySync.kt` | Cast's cover adds the login; a party gets no server cover |
