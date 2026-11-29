@@ -53,13 +53,15 @@ internal object ForkV2EvidencePass {
             if (com.music.bitchord.playback.smart.ForkAnalysisProgress.tooLong(trackId, duration)) return
             val rate = TrackFeatures.sampleRate
             val stream = ForkChunkedResampler(rate, duration, TrackFeatures::resample)
+            val waves = ForkMixWavePeaks.Meter(duration) // the Automix overview's peaks from this same decode
             open()?.use { source ->
-                AudioDecoder.streamRegion(source, 0.0, duration, stopped) { chunk, _, r -> stream.push(chunk, r) }
+                AudioDecoder.streamRegion(source, 0.0, duration, stopped) { chunk, at, r -> stream.push(chunk, r); waves.push(chunk, at, r) }
             } ?: return
             val pcm = stream.finish().takeIf { it.decoded } ?: return
             if (stopped() || pcm.inputSeconds < duration * MIN_DECODED_FRACTION) return
             val samples = pcm.samples ?: return
             ForkV2EvidenceStore.measure(base, trackId, samples, rate)
+            ForkMixWavePeaks.save(base, trackId, waves.finish())
             Log.d(TAG, "Automix v2 evidence measured for $trackId (analysed before it)")
         } catch (error: Throwable) {
             // OutOfMemoryError and codec errors included: this pass is optional by nature.

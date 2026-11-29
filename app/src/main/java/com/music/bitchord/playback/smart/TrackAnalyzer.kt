@@ -979,8 +979,9 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         // container's rate first: that held ~104 MB for a 4.5-minute 48 kHz song and ran out of
         // memory on a 256 MB heap. Same samples as one resample call; see ForkChunkedResampler.
         val stream = ForkChunkedResampler(structRate, effectiveDuration, TrackFeatures::resample) // fork
+        val waves = ForkMixWavePeaks.Meter(effectiveDuration) // fork: the overview's waveform from this decode
         copy.open()?.use { source -> // fork
-            AudioDecoder.streamRegion(source, 0.0, effectiveDuration, { stopped }) { chunk, _, rate -> stream.push(chunk, rate) }
+            AudioDecoder.streamRegion(source, 0.0, effectiveDuration, { stopped }) { chunk, at, rate -> stream.push(chunk, rate); waves.push(chunk, at, rate) } // fork: waves
         } ?: return Structural(null)
         val pcm = stream.finish().takeIf { it.decoded } ?: return Structural(null) // fork
         // fork: an abandoned pass's decode stops short by design; read below as a broken copy, it marked the
@@ -1053,6 +1054,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         val samples = pcm.samples ?: return Structural(null) // fork: resampled while decoding (null as the resample's null was)
         com.music.bitchord.playback.smart.automixv2.ForkV2EvidenceStore.measure(context.filesDir, trackId, samples, structRate) // fork: Automix v2's whole-song evidence from this same buffer
         com.music.bitchord.playback.smart.automixv2.ForkAppleAnalysisStore.check(trackId, samples, structRate, effectiveDuration) // fork: Apple's beats checked against this copy's onsets (apple-analysis.md rules 3-4)
+        ForkMixWavePeaks.save(context.filesDir, trackId, waves.finish()) // fork: kept for the Automix overview (ForkMixWavePeaks)
 
         return Structural(TrackFeatures.analyze(samples, effectiveDuration))
     }
@@ -1573,6 +1575,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         toSeconds: Double,
         bins: Int,
     ): MixWaveform.Bands? {
+        ForkMixWavePeaks.region(context.filesDir, trackId, fromSeconds, toSeconds, bins)?.let { Log.d(TAG, "Mix waveform $trackId: from the analysis's peaks"); return MixWaveform.Bands(it.low, it.mid, it.high, decodedFrom = fromSeconds) } // fork: no second decode (ForkMixWavePeaks)
         // Not [analysisUriFor]: that starts a catalogue search, and this only
         // wants whatever analysis already settled on.
         val analysisUri = if (uri.getQueryParameter("v") != null || uri.authority != "source") {
@@ -1586,6 +1589,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         val bands = copy.open()?.use { source ->
             MixWaveform.build(source, fromSeconds, toSeconds, bins) { stopped }
         }
+        if (bands != null && ForkMixWaveBackfill.claim(trackId)) runCatching { executor.execute { ForkMixWaveBackfill.run(context.filesDir, trackId, durationSeconds, { stopped }) { copy.open() } } } // fork: peaks for the next open (ForkMixWaveBackfill)
         Log.d(
             TAG,
             "Mix waveform $trackId: copy ${chosen - began}ms, decode ${SystemClock.elapsedRealtime() - chosen}ms, " +
