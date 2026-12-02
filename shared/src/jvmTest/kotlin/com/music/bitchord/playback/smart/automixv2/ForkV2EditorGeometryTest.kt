@@ -314,14 +314,20 @@ class ForkV2EditorGeometryTest {
 
     @Test
     fun aLengthPickedRunsTheHandOverAndTheUnusedWindowIsSaid() {
-        // a length asked for where the planner hands over (no beat grid at the next song)
+        // a length asked for where the planner hands over: the productions clash and an echo out was heard the last two
+        // times (the next song with no beat grid took the filter mix ladder in the extension's 569ba50)
         val a = song("a", 120.0, 200.0, 0.9)
-        val b = song("b", 120.0, 180.0, 0.1)
+        val b = song("b", 120.0, 180.0, 0.9)
+        a.subBassRatio = 0.2
+        b.subBassRatio = 1.2
+        ForkV2Moves.clear()
+        repeat(2) { ForkV2Moves.heard(ForkV2Planner.Plan().also { it.style = "blend"; it.shape = "echo" }) }
         val s = ForkV2Automix.settings(0)
         val ov = ForkV2MixOverride()
         ov.bars = 16
         val p = ForkV2Planner.plan(s, "a", "b", a, b, 200.0, 60.0, 60.0 + ForkV2Automix.LATCH_LEAD_SEC, null, ov)
-        assertTrue(p.handoff)
+        ForkV2Moves.clear()
+        assertTrue(p.handoff, p.reason)
         // the hand-over runs the length picked (editor.md §6, ruled 2026-11-26 [all]): 16 bars at 120 BPM, no "not used"
         assertEquals(32.0, p.durationSec, 1e-6)
         assertTrue(p.warnings.isNullOrEmpty(), "${p.warnings}")

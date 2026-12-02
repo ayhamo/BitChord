@@ -228,17 +228,14 @@ class ForkV2PlannerTest {
     }
 
     @Test
-    fun loopMixSkipsSungBarsAndMusicVideos() {
+    fun loopMixSkipsSungBars() {
         val sung = ForkV2Planner.Sung()
         sung.out = arrayOf(doubleArrayOf(186.0, 199.0)) // the last loops are sung
         sung.`in` = arrayOf()
         val lp = ForkV2Planner.planLoopMix(song("a", 120.0, 200.0, 0.9), flat(200.0), song("b", 120.0, 180.0, 0.9), flat(180.0), 100.0, sung)
         assertNotNull(lp)
         assertTrue(lp.out!!.loopEnd <= 186)
-
-        val video = song("a", 120.0, 200.0, 0.9)
-        video.musicVideo = true
-        assertNull(ForkV2Planner.planLoopMix(video, flat(200.0), song("b", 120.0, 180.0, 0.9), flat(180.0), 100.0, sung))
+        // (a music video loops since the extension's ff58096: ForkV2EffectBeforeHandoverTest)
     }
 
     @Test

@@ -7,6 +7,7 @@ import com.music.bitchord.data.model.QueueTier
 import com.music.bitchord.playback.ForkQueueChips
 import com.music.bitchord.playback.QueueCoordinator.asQueueEntry
 import com.music.bitchord.playback.fromAutoplay
+import com.music.bitchord.playback.queueTier
 import com.music.bitchord.playback.toMediaItem
 import com.music.bitchord.playback.toSong
 import kotlinx.coroutines.Dispatchers
@@ -57,6 +58,7 @@ object ForkQueueChipsPhone {
      */
     fun attach(player: () -> ExoPlayer?, busy: () -> Boolean, pause: () -> Unit) {
         transitioning = busy
+        activePlayer = player
         // The Automix overview's Preview moves the playing song on the same active player, and its ■ pauses (ForkMixPicks).
         com.music.bitchord.playback.smart.ForkMixPicks.attach(seek = { ms -> player()?.seekTo(ms) }, pause = pause)
         ForkQueueChips.install { candidates, isCurrent ->
@@ -68,9 +70,44 @@ object ForkQueueChipsPhone {
         }
     }
 
+    /** [attach]'s active player, for [reorderUpcoming]. Null while the service is gone. Main thread. */
+    @Volatile
+    private var activePlayer: (() -> ExoPlayer?)? = null
+
+    /**
+     * Best Mix's moves on the service's active player (bug check of 2026-12-02, after the browser extension's
+     * "an insert can silently fail after a jump"): through the screen's MediaController, the "a mix is playing"
+     * check ran in the UI and up to 50 `moveMediaItem`s reached the service later, one by one, so a transition
+     * that armed in between kept its own copy of the queue and the handoff brought the old order back with no
+     * word. Here the check, the moves and the read-back are one step on the main thread, as [attach]'s chips do.
+     * Null when the service isn't up or this isn't the main thread (the caller then keeps its old path).
+     * Throws with the listener's reason when it refuses or the order didn't land; returns the songs placed.
+     */
+    fun reorderUpcoming(currentId: String?, ids: List<String>): Int? {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return null
+        val p = activePlayer?.invoke() ?: return null
+        if (transitioning?.invoke() == true) throw IllegalStateException(com.music.bitchord.ui.player.ForkBestMixAction.MIX_PLAYING)
+        if (currentId != null && p.currentMediaItem?.mediaId != currentId) throw IllegalStateException("another song is playing now")
+        val start = p.currentMediaItemIndex + 1
+        val placed = ArrayList<String>(ids.size)
+        for (id in ids) {
+            val target = start + placed.size
+            val from = (target until p.mediaItemCount).firstOrNull {
+                val item = p.getMediaItemAt(it)
+                item.mediaId == id && item.queueTier != QueueTier.AUTOPLAY
+            } ?: continue
+            if (from != target) p.moveMediaItem(from, target)
+            placed += id
+        }
+        val landed = (start until minOf(p.mediaItemCount, start + placed.size)).map { p.getMediaItemAt(it).mediaId }
+        if (landed != placed) throw IllegalStateException("the queue changed while it was sorted; press Best Mix order again")
+        return placed.size
+    }
+
     /** From `PlaybackService.onDestroy`. */
     fun detach() {
         transitioning = null
+        activePlayer = null
         ForkQueueChips.install(null)
         com.music.bitchord.playback.smart.ForkMixPicks.attach(null, null)
     }

@@ -200,6 +200,8 @@ object ForkBestMixAction {
         if (q.snapshot()?.first?.videoId != current.videoId) return "Best Mix: the song changed meanwhile; press Best Mix order again"
         // a mix that began while the songs were read and planned is not cut short either (rule 1)
         if (q.mixPlaying()) return "Best Mix: $MIX_PLAYING"
+        // Shuffle or a party's lock taken while the songs were read (bug check 2026-12-02)
+        q.refusal()?.let { return "Best Mix: $it" }
         q.reorder(current.videoId, order)
         undo = current.videoId to ids
         return ForkBestMix.message(result)

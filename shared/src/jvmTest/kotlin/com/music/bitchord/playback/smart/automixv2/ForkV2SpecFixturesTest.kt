@@ -79,14 +79,15 @@ class ForkV2SpecFixturesTest {
     @Test
     fun automixV2PlacesTheBlendAndMixesUnmatchedTempos() {
         val pairs = pairFiles(specDir())
-        val want = mapOf("2-" to "filter", "3-" to "echo", "5-" to "echo")
+        // Stereo Love -> Midnight Sun (11%) is within v2's 12% since the extension's ff58096: beat-matched (a glide)
+        val want = mapOf("2-" to "blend", "3-" to "echo", "5-" to "echo")
         var checked = 0
         for (f in pairs) {
             val n = f.name
             val blend = planPair(ForkV2Json.parse(f.readText()) as Map<String, Any?>, 3)["blend"] as Map<String, Any?>
             want.entries.firstOrNull { n.startsWith(it.key) }?.let { (_, w) ->
                 val got = if (blend["shape"] == "echo") "echo" else blend["style"]
-                assertTrue(got == w, "$n under v3 must play ${if (w == "echo") "an echo out" else "a filter mix"}, plays $got")
+                assertTrue(got == w, "$n under v3 must play ${if (w == "echo") "an echo out" else "a $w"}, plays $got")
                 checked++
             }
             if (n.startsWith("1-")) {

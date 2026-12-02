@@ -36,7 +36,7 @@ class ForkBestMixCasesTest {
     @Test
     fun predictCases() {
         val list = cases()["predict"] as List<Any?>
-        assertEquals(11, list.size)
+        assertEquals(12, list.size) // 12 since the extension's ff58096 (a 12% tempo gap)
         val diffs = ArrayList<String>()
         for (o in list) {
             val c = o as Map<String, Any?>

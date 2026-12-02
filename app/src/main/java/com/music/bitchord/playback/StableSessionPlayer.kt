@@ -178,12 +178,12 @@ internal class StableSessionPlayer(
     }
 
     override fun handleSetVolume(volume: Float): ListenableFuture<*> {
-        delegate.volume = volume
+        ForkSessionVolume.forward(delegate, volume) // fork: the device volume, not the fade gain (ForkSessionVolume)
         return done()
     }
 
     override fun handleSetVolume(volume: Float, flags: Int): ListenableFuture<*> {
-        delegate.volume = volume
+        ForkSessionVolume.forward(delegate, volume, flags) // fork: as above
         return done()
     }
 

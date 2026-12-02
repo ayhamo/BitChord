@@ -133,15 +133,15 @@ class ForkV2SungTest {
     }
 
     @Test
-    fun aSongOverEightMinutesIsTooLongNotFailed() {
-        // analysis-cases.json too-long-481 (check tooLong); Automix v2's rule only
-        assertFalse(ForkAnalysisProgress.tooLong("long", 481.0), "BitChord's style leaves upstream's analyser alone")
+    fun aSongOverFifteenMinutesIsTooLongNotFailed() {
+        // analysis-cases.json too-long-901 (check tooLong); Automix v2's rule only
+        assertFalse(ForkAnalysisProgress.tooLong("long", 901.0), "BitChord's style leaves upstream's analyser alone")
         com.music.bitchord.playback.smart.ForkMixPicks.style = com.music.bitchord.playback.smart.AutomixStyle.V2
-        assertTrue(ForkAnalysisProgress.tooLong("long", 481.0))
+        assertTrue(ForkAnalysisProgress.tooLong("long", 901.0))
         assertTrue(ForkAnalysisProgress.tooLong("long", 0.0), "never retried")
-        assertFalse(ForkAnalysisProgress.tooLong("short", 480.0))
+        assertFalse(ForkAnalysisProgress.tooLong("short", 900.0))
         val row = ForkAnalysisProgress.rowFor("long", null, false)!!
-        assertEquals("This song is over 8 minutes: not analysed, a plain crossfade", row.text)
+        assertEquals("This song is over 15 minutes: not analysed, a plain crossfade", row.text)
         assertFalse(row.text.contains("failed"))
     }
 

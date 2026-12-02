@@ -479,7 +479,8 @@ class ForkV2EditorCasesTest {
                 if (bm == "glide") assertTrue((p.glide?.q ?: 0.0) > 0, "$pair glide")
             }
         }
-        val auto = plan(v3(), ForkV2PlannerTest.song("a", 100.0, 200.0, 0.9), ForkV2PlannerTest.song("b", 111.0, 200.0, 0.9), ov("""{"preset":"smooth","bars":8}"""))
+        // Auto: Automix decides, so a pair outside its limits (12% since the extension's ff58096) plays without beat match
+        val auto = plan(v3(), ForkV2PlannerTest.song("a", 100.0, 200.0, 0.9), ForkV2PlannerTest.song("b", 114.0, 200.0, 0.9), ov("""{"preset":"smooth","bars":8}"""))
         assertTrue((auto.warnings ?: emptyList()).joinToString(" ").contains("without beat match"), "${auto.warnings}")
     }
 
@@ -487,7 +488,7 @@ class ForkV2EditorCasesTest {
     @Test
     fun anImportedMixBeatMatchesAsSync() {
         val a = ForkV2PlannerTest.song("a", 100.0, 200.0, 0.9)
-        val b = ForkV2PlannerTest.song("b", 109.0, 200.0, 0.9) // 9% apart: past Automix's 8%
+        val b = ForkV2PlannerTest.song("b", 114.0, 200.0, 0.9) // 14% apart: past Automix's 12% (8% until ff58096, when B was at 109)
         val imported = plan(v3(), a, b, ov("""{"preset":"smooth","bars":8,"gridBpm":100}"""))
         assertEquals("blend", imported.style, "${imported.reason}")
         assertTrue(imported.warnings.isNullOrEmpty(), "${imported.warnings}")

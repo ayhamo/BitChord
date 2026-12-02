@@ -82,6 +82,8 @@ private val canvasClient: HttpClient = HttpClient.newBuilder()
  */
 /** Fork: [canvasGet] with the status code kept (-1 when nothing came back). */
 internal fun canvasGetWithStatus(url: String, headers: Map<String, String> = emptyMap()): Pair<Int, String?> = runCatching {
+    val host = URI.create(url).host
+    if (com.music.bitchord.data.ForkAppleBackoff.isApple(host) && !com.music.bitchord.data.ForkAppleBackoff.open()) return@runCatching 429 to null // fork: Apple paused after a 429 (ForkAppleBackoff)
     val builder = HttpRequest.newBuilder(URI.create(url))
         .timeout(Duration.ofSeconds(15))
         .header("User-Agent", CANVAS_UA)
@@ -91,6 +93,7 @@ internal fun canvasGetWithStatus(url: String, headers: Map<String, String> = emp
     // isn't read at all, only its status is kept.
     val response = canvasClient.send(builder.GET().build(), HttpResponse.BodyHandlers.ofInputStream())
     val status = response.statusCode()
+    com.music.bitchord.data.ForkAppleBackoff.report(host, status) // fork: as above
     if (status !in 200..299) {
         response.body().close()
         return@runCatching status to null
@@ -103,7 +106,10 @@ internal fun canvasGet(url: String, headers: Map<String, String> = emptyMap()): 
         .timeout(Duration.ofSeconds(15))
         .header("User-Agent", CANVAS_UA)
     headers.forEach { (name, value) -> builder.header(name, value) }
+    val host = URI.create(url).host
+    if (com.music.bitchord.data.ForkAppleBackoff.isApple(host) && !com.music.bitchord.data.ForkAppleBackoff.open()) return@runCatching null // fork: Apple paused after a 429 (ForkAppleBackoff)
     val response = canvasClient.send(builder.GET().build(), HttpResponse.BodyHandlers.ofString())
+    com.music.bitchord.data.ForkAppleBackoff.report(host, response.statusCode()) // fork: as above
     if (response.statusCode() in 200..299) response.body() else null
 }.getOrNull()
 

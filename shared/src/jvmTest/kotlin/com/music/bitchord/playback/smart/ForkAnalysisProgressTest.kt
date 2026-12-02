@@ -9,7 +9,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** The progress row's state: one atomic change at a time, and "over 8 minutes" ended by a usable analysis. */
+/** The progress row's state: one atomic change at a time, and "over 15 minutes" ended by a usable analysis. */
 class ForkAnalysisProgressTest {
 
     @AfterTest
@@ -22,7 +22,7 @@ class ForkAnalysisProgressTest {
     fun aUsableAnalysisEndsTooLongAndTheRowIsV2Only() {
         ForkAnalysisProgress.clear()
         ForkMixPicks.style = AutomixStyle.V2
-        assertTrue(ForkAnalysisProgress.tooLong("long", 600.0))
+        assertTrue(ForkAnalysisProgress.tooLong("long", 901.0))
         assertTrue(ForkAnalysisProgress.isTooLong("long"))
         ForkMixPicks.style = AutomixStyle.BITCHORD
         assertNull(ForkAnalysisProgress.rowFor("long", null, false), "BitChord's style analyses any length: no too-long row")

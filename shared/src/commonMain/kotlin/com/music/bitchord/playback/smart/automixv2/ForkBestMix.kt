@@ -29,7 +29,7 @@ object ForkBestMix {
     const val EDGE_SEC = 30.0
     const val MAX_SONGS = 50
     const val STYLE_CLASH = 0.9
-    const val MAX_TEMPO_GAP = 0.08
+    const val MAX_TEMPO_GAP = 0.12 // the planner's beat-match limit (ForkV2Planner.V2_MAX_STRETCH; 8% until the extension's ff58096)
     const val PLAY_OUT = 20.0
     const val BEAT_MATCH = 9.0
     const val PLANS_PER_SONG = 3

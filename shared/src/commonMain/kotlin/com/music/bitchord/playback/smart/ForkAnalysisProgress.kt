@@ -29,12 +29,13 @@ import kotlin.concurrent.Volatile
 object ForkAnalysisProgress {
 
     /**
-     * Songs over 8 minutes aren't analysed (versions.md "Analysis length"): a long mix or an hour-long
+     * Songs over 15 minutes aren't analysed (versions.md "Analysis length"; 8 until the extension's ff58096 of
+     * 2026-12-01, raised for extended versions): a long mix or an hour-long
      * set costs minutes of work and memory for a song that mixes at its very end, if at all. "Too
      * long" is its own outcome: never retried, not saved, not logged as an error; the song mixes as a
      * song without an analysis does (the plain crossfade of the user's length).
      */
-    const val ANALYSIS_MAX_SEC = 480.0
+    const val ANALYSIS_MAX_SEC = 900.0
 
     enum class Stage(val label: String, val pct: Int) {
         QUEUED("waiting its turn", 0),
@@ -118,7 +119,7 @@ object ForkAnalysisProgress {
     /**
      * The pass is over. [usable]: what the analyser holds for [id] now (null: nothing recorded);
      * [stopped]: it was called off (a listening party, the song moved past); [short]: its decode came
-     * out too short. A usable result also ends "over 8 minutes" (analysed under BitChord's style).
+     * out too short. A usable result also ends "over 15 minutes" (analysed under BitChord's style).
      */
     fun ended(id: String, usable: Boolean?, stopped: Boolean = false, short: Boolean = false) {
         write { s ->
@@ -148,7 +149,7 @@ object ForkAnalysisProgress {
     fun pair(): Pair<String, String?>? = pair
 
     /**
-     * A change, then the redraw. The player's tick ("waiting its turn", "over 8 minutes") and the analyser's worker
+     * A change, then the redraw. The player's tick ("waiting its turn", "over 15 minutes") and the analyser's worker
      * write at once, so every change is one compare-and-set of the whole [State]: the plain read-modify-write it was
      * let a queued song's write put back a song that had just ended, left at "saving · 95%" for good.
      */
@@ -179,7 +180,7 @@ object ForkAnalysisProgress {
         }
         for ((id, which) in listOf(curId to "this song", nextId to "the next song")) {
             if (id == null) continue
-            if (id in st.tooLongIds && ForkMixPicks.style == AutomixStyle.V2) return Row("${which.replaceFirstChar { it.uppercase() }} is over 8 minutes: not analysed, a plain crossfade", null)
+            if (id in st.tooLongIds && ForkMixPicks.style == AutomixStyle.V2) return Row("${which.replaceFirstChar { it.uppercase() }} is over 15 minutes: not analysed, a plain crossfade", null)
             st.failedWhy[id]?.let { return Row("Analysis of $which failed: $it", null) }
             st.notes[id]?.let { return Row("Analysis of $which: $it", null) }
         }

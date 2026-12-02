@@ -80,8 +80,8 @@ class ForkV2AutomixPairTest {
         assertTrue(tp.reason.contains("automix-v2"), tp.reason)
         assertEquals(p.blend.plan.mixOutTrackTime, tp.transitionStart, 1e-9)
         assertTrue(tp.fadeSeconds > 0)
-        // 12% apart is past the glide's 8%: no per-beat rates for the players to follow.
-        assertTrue(!p.blend.glides, "no glide at 12% apart")
+        // 11% apart: within v2's 12% since the extension's ff58096, a glide (per-beat rates for the players to follow).
+        assertTrue(p.blend.glides, "a glide at 11% apart")
         // The phone's wall span (fade x incoming / outgoing rate) is the incoming song's span.
         assertTrue(abs(tp.fadeSeconds * tp.incomingPlaybackRate / tp.outgoingPlaybackRate - p.blend.incomingSongSeconds) < 0.01)
     }

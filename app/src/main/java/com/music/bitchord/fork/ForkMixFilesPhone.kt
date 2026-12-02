@@ -130,6 +130,17 @@ fun ForkMixQueuePhone(controller: Player?, play: (List<Song>, Int) -> Unit) {
                     it.copy(playbackSourceType = it.playbackSourceType ?: PlaybackSourceType.QUEUE).asQueueEntry(QueueTier.CONTEXT).toMediaItem()
                 }
                 if (items.isEmpty()) return
+                // An album or playlist played before kept its context: its top-ups put its songs back after the
+                // mix, Shuffle swapped the mix for it and a restart restored it (bug check 2026-12-02, after the
+                // extension's "YouTube's top-ups write over our queue"). Cleared first, as `playSongs` does; one
+                // controller's commands reach the session in order, so this lands before the edits below.
+                if (c.mediaItemCount > 0) {
+                    com.music.bitchord.playback.QueueShuffle.clearCanonicalContext()
+                    (c as? androidx.media3.session.MediaController)?.sendCustomCommand(
+                        androidx.media3.session.SessionCommand(com.music.bitchord.playback.ACTION_CLEAR_BOUNDED_CONTEXT, android.os.Bundle.EMPTY),
+                        android.os.Bundle.EMPTY,
+                    )
+                }
                 if (keep && c.mediaItemCount > 0) {
                     // the playing song (the file's first) plays on: everything around it is replaced
                     val at = c.currentMediaItemIndex

@@ -300,7 +300,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
      */
     fun request(trackId: String, uri: Uri, durationSeconds: Double) {
         if (trackId.isBlank()) return
-        if (ForkAnalysisProgress.tooLong(trackId, durationSeconds)) return // fork: over 8 minutes isn't analysed, a saved one isn't restored (versions.md "Analysis length")
+        if (ForkAnalysisProgress.tooLong(trackId, durationSeconds)) return // fork: over 15 minutes isn't analysed, a saved one isn't restored (versions.md "Analysis length")
         // Before anything else this would spend: [analysisUriFor] alone can put
         // a catalogue match on the network for a track the party will never
         // mix. See [stopped].

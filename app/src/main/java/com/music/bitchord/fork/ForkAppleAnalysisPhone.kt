@@ -57,6 +57,8 @@ fun ForkBestMixQueuePhone(controller: Player?) {
             }
 
             override fun reorder(currentId: String?, ids: List<String>): Int {
+                // on the service's player, the mix check and the moves together (ForkQueueChipsPhone.reorderUpcoming)
+                ForkQueueChipsPhone.reorderUpcoming(currentId, ids)?.let { return it }
                 val c = current ?: throw IllegalStateException("the player isn't ready")
                 if (currentId != null && c.currentMediaItem?.mediaId != currentId) throw IllegalStateException("another song is playing now")
                 val start = c.currentMediaItemIndex + 1

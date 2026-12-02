@@ -125,7 +125,7 @@ internal class DesktopTrackAnalyzer(
 
     /** A stored analysis, promoted into memory on first ask. */
     private fun restored(trackId: String): TrackAnalysis? =
-        store.load(trackId)?.takeUnless { com.music.bitchord.playback.smart.ForkAnalysisProgress.isTooLong(trackId) }?.also { results[trackId] = it } // fork: a saved analysis over 8 minutes isn't restored under Automix v2, as on the phone (versions.md "Analysis length")
+        store.load(trackId)?.takeUnless { com.music.bitchord.playback.smart.ForkAnalysisProgress.isTooLong(trackId) }?.also { results[trackId] = it } // fork: a saved analysis over 15 minutes isn't restored under Automix v2, as on the phone (versions.md "Analysis length")
 
     fun isAnalysed(trackId: String): Boolean =
         results.containsKey(trackId) || restored(trackId) != null
@@ -157,7 +157,7 @@ internal class DesktopTrackAnalyzer(
         val trackId = song.videoId
         if (trackId.isBlank()) return
         if (!ForkAnalysisLength.asks(durationSeconds)) return // fork: was `<= 0` return; an unknown length is measured from the decode (ForkAnalysisLength)
-        if (com.music.bitchord.playback.smart.ForkAnalysisProgress.tooLong(trackId, durationSeconds)) return // fork: over 8 minutes isn't analysed, a saved one isn't restored (versions.md "Analysis length")
+        if (com.music.bitchord.playback.smart.ForkAnalysisProgress.tooLong(trackId, durationSeconds)) return // fork: over 15 minutes isn't analysed, a saved one isn't restored (versions.md "Analysis length")
         if (stopped() || released.get()) return
         if (!DesktopAnalysisRuntime.available) {
             if (warnedNoAnalyser.compareAndSet(false, true)) {
