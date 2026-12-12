@@ -77,8 +77,10 @@ object ForkV2EditorGeometry {
 
     /**
      * The window's limits as the planner clamps them (editor.md §6), in song seconds: A's mix-out from
-     * the earliest it can still start (with the tempo ramp before a blend) to where the window ends 0.3 s
-     * before A does; B's mix-in from 0 to where the window ends 0.3 s before B does. [from]: A's
+     * the earliest it can still start (with the tempo ramp before a blend) to where A still plays a bar of
+     * the window, length − 0.3 − a bar ([ForkV2Planner.lastBar]: the window may run past A's end, A playing
+     * out inside the mix, as Spotify's do; ruled 2026-12-08 [all], the extension's 8270292); B's mix-in from 0
+     * to where the window ends 0.3 s before B does. [from]: A's
      * analysis with the playing length as its duration; [earliest]: the playhead plus the hand-over
      * lead (what ForkV2Automix passes the planner).
      */
@@ -94,8 +96,9 @@ object ForkV2EditorGeometry {
         val dur = from?.durationSec?.takeIf { it > 0 } ?: 0.0
         val lo = max(0.0, if (earliest > 0) earliest else 0.0) + (if (blend && m!!.rampSongSec > 0) m.rampSongSec else 0.0)
         // A's end is its length − 0.3, not its music end: a placed window may run through A's fading outro (editor.md §6,
-        // ruled 2026-11-26 [all], on Spotify's Lush Life → Lean On)
-        val hi = dur - 0.3 - outSpan
+        // ruled 2026-11-26 [all], on Spotify's Lush Life → Lean On), and past A's end with only a bar of it left to A
+        // (ruled 2026-12-08 [all]: Spotify's Sorry → One Dance plays its mix-out 6 s of its 19.2 s past Sorry's end)
+        val hi = dur - 0.3 - ForkV2Planner.lastBar(outSpan, if (blend) 4 * m!!.beatSec else m?.barSec ?: 0.0)
         val toDur = to?.durationSec?.takeIf { it > 0 } ?: 0.0
         return Limits(lo, max(lo, hi), 0.0, max(0.0, toDur - 0.3 - inSpan)) // B's window ends 0.3 s before B does (§6, 2026-11-26; was 10 s)
     }
@@ -395,6 +398,14 @@ object ForkV2EditorGeometry {
 
     /** dB as a lane's height, 0..1: 0 dB at the top, [ForkV2Planner.BASS_CUT_DB] (−18) at the bottom. */
     fun dbHeight(db: Double): Double = 1 - min(1.0, max(0.0, db / ForkV2Planner.BASS_CUT_DB))
+
+    /**
+     * A plan's bass as a lane's height in the overview (editor.md, the overview's EQ heights): the band
+     * ([ForkV2Curves.bassBand], a preset's or drawing's) as `2 · yOfBassDb`, flat at the top and the band out at the
+     * bottom, a boost held at the top; Auto's own shelf swap as [dbHeight]. With [dbHeight] alone a preset's kill
+     * (-54 dB) and its knob ramp drew as the shelf's -18 dB floor, the ramp's first -18 dB as the whole swap.
+     */
+    fun bassHeight(db: Double, band: Boolean): Double = if (band) min(1.0, 2 * ForkV2MixOverride.yOfBassDb(db)) else dbHeight(db)
 
     /** A low-pass's opening as a lane's height (20 Hz at the bottom, 20 kHz at the top, log). */
     fun lowpassHeight(hz: Double): Double = ln(max(20.0, hz) / 20) / ln(1000.0)

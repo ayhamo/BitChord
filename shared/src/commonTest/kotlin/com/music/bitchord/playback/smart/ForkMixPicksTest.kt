@@ -74,20 +74,21 @@ class ForkMixPicksTest {
     }
 
     @Test
-    fun keepsTheLast500AndSavesAndLoadsThemThroughTheStore() {
+    fun keepsEveryPickAndSavesAndLoadsThemThroughTheStore() {
         var saved = ""
         var t = 1_000L
         ForkV2OverrideStore.install(load = { null }, save = { saved = it })
         ForkV2OverrideStore.clock = { t++ }
         for (i in 0 until 505) ForkMixPicks.set("s$i->t", ForkMixPicks.Pick(bars = 4))
-        assertEquals(500, ForkMixPicks.picks.value.size)
-        assertTrue("s4->t" !in ForkMixPicks.picks.value && "s504->t" in ForkMixPicks.picks.value)
+        // no cap since 2026-12-11 (editor.md §1, the extension's f90b683; the oldest went past 500 before)
+        assertEquals(505, ForkMixPicks.picks.value.size)
+        assertTrue("s0->t" in ForkMixPicks.picks.value && "s504->t" in ForkMixPicks.picks.value)
         ForkMixPicks.set("s5->t", ForkMixPicks.Pick(style = ForkMixPicks.Style.FADE))
         assertTrue(saved.contains("\"s5>t\":{\"v\":1,\"beatMatch\":\"off\""), saved.take(200))
         ForkV2OverrideStore.install(load = { null }, save = {})
         assertTrue(ForkMixPicks.picks.value.isEmpty())
         ForkV2OverrideStore.install(load = { saved }, save = {})
-        assertEquals(500, ForkMixPicks.picks.value.size)
+        assertEquals(505, ForkMixPicks.picks.value.size)
         assertEquals(ForkMixPicks.Pick(style = ForkMixPicks.Style.FADE), ForkMixPicks.picks.value["s5->t"])
         assertEquals("s5->t", ForkMixPicks.picks.value.keys.last(), "a changed pick is the newest")
     }

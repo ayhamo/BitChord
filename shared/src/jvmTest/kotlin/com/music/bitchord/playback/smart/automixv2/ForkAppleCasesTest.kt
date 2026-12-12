@@ -26,7 +26,11 @@ class ForkAppleCasesTest {
 
     private fun beatList(b: Map<String, Any?>): DoubleArray {
         val start = d(b["startMs"]); val step = d(b["stepMs"]); val n = d(b["count"]).toInt()
-        return DoubleArray(n) { start + it * step }
+        val first = DoubleArray(n) { start + it * step }
+        // (then: the tempo moves after count beats, to then.stepMs for then.count more; apple_analysis_tests.mjs)
+        val then = b["then"] as? Map<*, *> ?: return first
+        val step2 = d(then["stepMs"]); val n2 = d(then["count"]).toInt()
+        return first + DoubleArray(n2) { first[n - 1] + (it + 1) * step2 }
     }
 
     private fun barList(beats: DoubleArray, b: Map<String, Any?>): DoubleArray {
@@ -76,7 +80,7 @@ class ForkAppleCasesTest {
     @Test
     fun mapCases() {
         val list = cases()["map"] as List<Any?>
-        assertEquals(4, list.size)
+        assertEquals(6, list.size) // (+2 since 50c28fc: a tempo that moves, rule 5.1)
         val diffs = ArrayList<String>()
         for (o in list) {
             val c = o as Map<String, Any?>
@@ -89,8 +93,8 @@ class ForkAppleCasesTest {
             val a = ForkAppleAnalysis.toAnalysis(attrs, d(c["offsetSec"]), d(c["durationSec"]))
             if (a == null) { diffs += "${c["name"]}: no analysis"; continue }
             val got = mapOf<String, Any?>(
-                "bpm" to a.grid.bpm, "beatIntervalSec" to a.grid.beatIntervalSec, "firstDownbeatSec" to a.grid.firstDownbeatSec,
-                "gridConfidence" to a.grid.gridConfidence, "tailGridBpm" to a.tailGrid?.bpm,
+                "bpm" to a.grid?.bpm, "beatIntervalSec" to a.grid?.beatIntervalSec, "firstDownbeatSec" to a.grid?.firstDownbeatSec,
+                "gridConfidence" to a.grid?.gridConfidence, "tailGridBpm" to a.tailGrid?.bpm,
                 "headBeatsFirst" to a.headBeats?.beats?.firstOrNull(), "headBeatsDownbeatsFirst" to a.headBeats?.downbeats?.firstOrNull(),
                 "headBeatsConfidence" to a.headBeats?.confidence, "tailBeats" to (a.tailBeats != null),
                 "keyName" to a.key?.keyName, "camelot" to a.key?.let { "${it.camelotNum}${it.camelotLetter}" }, "keyConfidence" to a.key?.keyConfidence,

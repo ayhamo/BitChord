@@ -38,7 +38,7 @@ internal object ForkDesktopMixFiles {
     /**
      * Where the file is read and written: off the UI thread, the answer back on it (its callbacks set Compose state).
      * The dialog itself stays on the UI thread, as Export / Import data's: AWT's modal dialog pumps the window's events
-     * while it is open. The reading and writing ran there too, and a 2 MB file on a slow or network drive held the
+     * while it is open. The reading and writing ran there too, and a 5 MB file on a slow or network drive held the
      * window (audit 2026-11-26 3a #5).
      */
     private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main) }
@@ -73,7 +73,7 @@ internal object ForkDesktopMixFiles {
     /** The file at [path] as a mix file's text, or why not: over [ForkV2MixFile.MAX_BYTES] is never read in. Blocking. */
     internal fun read(path: Path): Read {
         val size = runCatching { Files.size(path) }.getOrNull()
-        if (size != null && size > ForkV2MixFile.MAX_BYTES) return Read.Failed("the file is over 2 MB, not a mix file")
+        if (size != null && size > ForkV2MixFile.MAX_BYTES) return Read.Failed("the file is over 5 MB, not a mix file")
         val text = if (size != null) runCatching { Files.readString(path) }.getOrNull() else null
         return if (text == null) Read.Failed("the file could not be read") else Read.Text(text)
     }

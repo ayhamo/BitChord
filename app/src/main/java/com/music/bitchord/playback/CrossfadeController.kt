@@ -1225,7 +1225,7 @@ class CrossfadeController(
         // Even a manual catalogue match is still video-origin. AutoMix's
         // analysis and cueing are deliberately never applied to either side
         // of a transition involving a video row.
-        if (currentItem.isVideoOrigin || nextItem.isVideoOrigin) {
+        if ((currentItem.isVideoOrigin || nextItem.isVideoOrigin) && !ForkV2VideoMix.on()) { // fork: Automix v2 mixes music videos (ForkV2VideoMix)
             AppSettings.smartTransitionWindow.value = null
             AppSettings.smartMixInProgress.value = false
             return
@@ -1448,7 +1448,7 @@ class CrossfadeController(
         com.music.bitchord.playback.smart.ForkAnalysisFocus.set(currentItem.mediaId, if (nextIndex == C.INDEX_UNSET) null else player.getMediaItemAt(nextIndex).mediaId) // fork: queued passes for songs moved past are skipped (ForkAnalysisFocus)
         if (nextIndex == C.INDEX_UNSET) return
         val nextItem = player.getMediaItemAt(nextIndex)
-        if (currentItem.isVideoOrigin || nextItem.isVideoOrigin) return
+        if ((currentItem.isVideoOrigin || nextItem.isVideoOrigin) && !ForkV2VideoMix.on()) return // fork: + analysed for Automix v2 (ForkV2VideoMix)
         requestAnalysis(currentItem, duration)
         requestAnalysis(nextItem, nextItemDurationMs(nextIndex, nextItem))
     }
@@ -2059,7 +2059,7 @@ class CrossfadeController(
         // raw, the faders and the AutoMix artwork reveal advanced in quarter-second lurches.
         val outRemaining = out.duration.takeIf { it != C.TIME_UNSET && it > 0L }
             ?.minus(outClock.read(out).toLong())
-        val endDrivenProgress = outRemaining?.let {
+        val endDrivenProgress = if (planInFlight?.forkV2 != null) 0f /* fork: a v2 window may run past A's end, A playing out inside it on B's clock (ForkV2Planner.lastBar); A's end pulled it ~7 s early (club pair 17) */ else outRemaining?.let {
             ((span - it).toFloat() / span).coerceIn(0f, 1f)
         } ?: 0f
         val progress = maxOf(incomingProgress, endDrivenProgress)
@@ -2683,7 +2683,7 @@ class CrossfadeController(
         if (!lyricsAsked.add(id)) return
         forkLyrics.asked(id) // fork
         scope.launch(Dispatchers.IO) {
-            val lines = runCatching { syncedLines(item, durationMs) }.getOrNull()
+            val lines = if (item.isVideoOrigin && ForkV2VideoMix.on()) null /* fork: a music video's vocal mask, not the song's lyric times (ForkV2VideoMix) */ else runCatching { syncedLines(item, durationMs) }.getOrNull()
             com.music.bitchord.playback.smart.automixv2.ForkV2SungLyrics.remember(id, lines) // fork: Automix v2's sung spans (versions.md "Where a song is sung")
             val spans = com.music.bitchord.playback.smart.ForkLoopLyrics.spans(lines, item.mediaMetadata.title?.toString().orEmpty(), item.mediaMetadata.artist?.toString().orEmpty()) // fork: the baseline's loop spans (ForkLoopLyrics), was upstream's LoopMix.sungSpans
             lyricSpans[id] = LyricSpans(spans)
@@ -2755,6 +2755,8 @@ class CrossfadeController(
             earliestOutSec = player.currentPosition / 1000.0 + LOOP_SETUP_SECONDS,
             sungOut = outLyrics.spans,
             sungIn = inLyrics.spans,
+            outVideo = current.isVideoOrigin, // fork: a music video loops on its own downbeats (ForkV2VideoMix)
+            inVideo = next.isVideoOrigin, // fork
             why = why,
         )
         loopPlanKey = key
@@ -3405,7 +3407,7 @@ class CrossfadeController(
             }
         }
 
-        override fun forkShelves(incoming: Boolean, lowDb: Float, highDb: Float, lowPassHz: Float, highPassHz: Float) { if (if (incoming) aimIncoming else aimOutgoing) filters.forkShelves(incoming == handedOff, lowDb, highDb, lowPassHz, highPassHz) } // fork: by track, as incoming()/outgoing()
+        override fun forkShelves(incoming: Boolean, lowDb: Float, highDb: Float, lowPassHz: Float, highPassHz: Float, bassBand: Boolean) { if (if (incoming) aimIncoming else aimOutgoing) filters.forkShelves(incoming == handedOff, lowDb, highDb, lowPassHz, highPassHz, bassBand) } // fork: by track, as incoming()/outgoing()
         override fun forkEcho(incoming: Boolean, aim: (ForkMixShelf) -> Unit) { if (if (incoming) aimIncoming else aimOutgoing) filters.forkEcho(incoming == handedOff, aim) } // fork: by track, as forkShelves
     }
 

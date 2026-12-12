@@ -62,9 +62,9 @@ class ForkV2MixFileTest {
             refused("""{"format":"vivi-mix","version":2,"mixes":[]}"""),
         )
         assertEquals("the mix file has no mixes", refused("""{"format":"vivi-mix","version":1,"mixes":[]}"""))
-        val many = (1..501).joinToString(",") { "{}" }
-        assertEquals("the mix file has 501 mixes: 500 is the most", refused("""{"format":"vivi-mix","version":1,"mixes":[$many]}"""))
-        assertEquals("the file is over 2 MB: not a Vivimusic mix file", refused(" ".repeat(ForkV2MixFile.MAX_BYTES + 1)))
+        // over 5 MB: refused whole (mix-file.md rule 1, ruled 2026-12-11; 2 MB and 500 mixes until then)
+        assertEquals("the file is over 5 MB: not a Vivimusic mix file", refused(" ".repeat(ForkV2MixFile.MAX_BYTES + 1)))
+        assertEquals(5 * 1024 * 1024, ForkV2MixFile.MAX_BYTES)
         // a byte-order mark and unknown fields are fine
         assertNull(ForkV2MixFile.read("\uFEFF" + file(mix("aaaaaaaaaaa", "bbbbbbbbbbb", """{"preset":"smooth"}""")).replace("\"version\"", "\"extra\":1,\"version\"")).refused)
     }
@@ -207,20 +207,55 @@ class ForkV2MixFileTest {
         assertEquals(ForkV2Json.write(cinderella.toJson()), ForkV2Json.write(back.toJson()))
     }
 
-    /** The extension's test of editor.md §6 "Seconds only" (mix-file.md rule 2), case for case. */
+    /** mix-file.md rule 1: any number of mixes (no cap since 2026-12-11; 500 until then), each pair its own. */
     @Test
-    fun aWindowInSecondsOnlyIsKeptAndPlaysAtTheNearestBeat() {
+    fun anyNumberOfMixesImports() {
+        fun id(side: Char, n: Int) = side + n.toString().padStart(10, '0')
+        val r = ForkV2MixFile.read(file(*Array(1200) { mix(id('a', it), id('b', it), """{"bars":8}""") }))
+        assertNull(r.refused)
+        assertEquals(1200, r.mixes.size)
+        assertEquals(0, r.skipped.size)
+    }
+
+    /**
+     * The research file of Spotify's mixes (research/spotify-mixes/all-mixes.json: 516 mixes, 1.38 MB, past the old
+     * 500-mix and 2 MB caps) is read whole. Read from /research where it is mounted; skipped on CI without it.
+     */
+    @Test
+    fun theFiveHundredSixteenResearchMixesAllRead() {
+        val f = File(System.getenv("RESEARCH_DIR")?.takeIf { it.isNotBlank() } ?: "/research", "spotify-mixes/all-mixes.json")
+        if (!f.isFile) {
+            org.junit.Assume.assumeTrue("the research files are not mounted on CI; skipped there", System.getenv("CI") != "true")
+            fail("research/spotify-mixes/all-mixes.json is not at $f (set RESEARCH_DIR, or mount it at /research)")
+        }
+        val text = f.readText()
+        kotlin.test.assertTrue(text.length > 1_000_000 && text.length <= ForkV2MixFile.MAX_BYTES, "${text.length} characters")
+        val r = ForkV2MixFile.read(text)
+        assertNull(r.refused)
+        assertEquals(516, r.mixes.size + r.skipped.size, "every mix read: ${r.skipped.take(5)}")
+        assertEquals(516, r.mixes.size, "none skipped: ${r.skipped.take(5)}")
+    }
+
+    /**
+     * The extension's test of editor.md §6 "Seconds only" (mix-file.md rule 2): played at the second as saved (the nudge
+     * is in it), never snapped to our grid nor moved (ruled 2026-12-11: snapped, B came in 0.1-0.2 s off Spotify's on 4
+     * of 12 recorded pairs; Morph 72d12e1).
+     */
+    @Test
+    fun aWindowInSecondsOnlyIsKeptAndPlaysAtTheSavedSecond() {
         val o = ForkV2MixOverride.fromJson(ov("""{"v":1,"bars":8,"window":{"out":{"sec":218.1424},"in":{"sec":10.28,"beat":2}}}"""))!!
         // no bar: no beat either; seconds rounded to 1 ms
         assertEquals("""{"out":{"sec":218.142},"in":{"sec":10.28}}""", ForkV2Json.write(o.toJson()["window"]))
-        // 218.142 → the nearest beat 218.3 (0.3 + 436 × 0.5); not moved
+        // 218.142 plays at 218.142, not the nearest beat 218.3; not moved, not snapped
         val r = ForkV2MixOverride.resolveWindow(ForkV2MixOverride.Position(null, 0, 0, 218.142), 0.3, 0.5)!!
-        assertEquals(218.3, r.sec)
+        assertEquals(218.142, r.sec)
         assertEquals(false, r.moved)
-        assertEquals(true, r.snapped)
+        assertEquals(false, r.snapped)
         assertNull(r.bar)
-        // a nudge on top stays on top of the snapped beat
-        assertEquals(218.32, ForkV2MixOverride.resolveWindow(ForkV2MixOverride.Position(null, 0, 20, 218.162), 0.3, 0.5)!!.sec)
+        // the nudge is in the saved second
+        assertEquals(218.162, ForkV2MixOverride.resolveWindow(ForkV2MixOverride.Position(null, 0, 20, 218.162), 0.3, 0.5)!!.sec)
+        // a mix-in at B's 0:00 stays there
+        assertEquals(0.0, ForkV2MixOverride.resolveWindow(ForkV2MixOverride.Position(null, 0, 20, 0.0), 0.4, 0.62)!!.sec)
         // with no grid: the seconds as they are
         assertEquals(218.142, ForkV2MixOverride.resolveWindow(ForkV2MixOverride.Position(null, 0, 0, 218.142), Double.NaN, Double.NaN)!!.sec)
         // a position with its bar still resolves as before

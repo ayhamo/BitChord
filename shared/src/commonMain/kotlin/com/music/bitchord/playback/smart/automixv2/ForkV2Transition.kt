@@ -191,6 +191,14 @@ class ForkV2Transition internal constructor(
         /** Song seconds per mix second on each deck (the listener's own speed not included). */
         var outRate = 1.0
         var inRate = 1.0
+
+        /**
+         * Whether [outLowDb] / [inLowDb] are the bass band (editor.md §3 "The bass band", [ForkV2Mix.Deck.bassBand]):
+         * -54..+6.02 dB, played on the low shelf plus peaks at 309 and 1475 Hz with [ForkV2MixOverride.bassStages]'s
+         * gains. false: the low-shelf gain alone (Auto's swap), as before.
+         */
+        var outBassBand = false
+        var inBassBand = false
     }
 
     /** Fills [f] with both decks at mix second [t] and returns it. */
@@ -217,6 +225,8 @@ class ForkV2Transition internal constructor(
         f.inSends[0] = i.echoSend.at(t).toFloat()
         f.inSends[1] = i.reverbSend.at(t).toFloat()
         f.inSends[2] = i.delaySend.at(t).toFloat()
+        f.outBassBand = o.bassBand
+        f.inBassBand = i.bassBand
         f.outRate = if (o.knotT.isEmpty()) 1.0 else o.rateAt(t)
         f.inRate = if (i.knotT.isEmpty()) 1.0 else i.rateAt(t)
         return f
@@ -249,7 +259,9 @@ class ForkV2Transition internal constructor(
     fun easeBack(): Pair<Int, Double>? {
         val gap = abs(incomingEndRate - plan.speedIn) // (a song's playlist speed: B stays at it, rule 10)
         if (gap < 1e-4) return null
-        return max(1, ceil(gap / ForkV2Mix.GLIDE_STEP).toInt()) to ForkV2Mix.GLIDE_STEP_SEC
+        // (Sync's glide back is Spotify's 0.5% a second, the plan's glideBackPerSec: editor.md §4; else 1%, as the deck)
+        val step = if (plan.glideBackPerSec > 0) plan.glideBackPerSec * ForkV2Mix.GLIDE_STEP_SEC else ForkV2Mix.GLIDE_STEP
+        return max(1, ceil(gap / step).toInt()) to ForkV2Mix.GLIDE_STEP_SEC
     }
 
     override fun toString(): String = mix.note ?: plan.toString()

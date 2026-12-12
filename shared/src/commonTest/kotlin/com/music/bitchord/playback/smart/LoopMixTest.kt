@@ -297,11 +297,22 @@ class LoopMixTest {
     }
 
     @Test
-    fun musicVideosGetNoLoopMixOnEitherSide() {
+    fun aMusicVideoLoopsOnTheModelsOwnDownbeatsOnly() {
+        // fork (the extension's versions.md since 2026-12-01): a music video loops too, but never on the constant grid
         val out = analysis(120.0, 200.0)
         val inn = analysis(120.0, 180.0)
+        // no model downbeats near either end: the grid would have made loops, a video gets none
         assertNull(LoopMix.plan(out, 200.0, inn, 180.0, 0.0, clear, clear, outVideo = true))
         assertNull(LoopMix.plan(out, 200.0, inn, 180.0, 0.0, clear, clear, inVideo = true))
+        assertNotNull(LoopMix.plan(out, 200.0, inn, 180.0, 0.0, clear, clear))
+        // with the model's downbeats on both sides, the video loops on them
+        val outBeats = List(120) { 140.0 + it * 0.5 }.filter { it < 199.5 }
+        val inBeats = List(180) { 0.5 + it * 0.5 }
+        val outV = out.copy(tailBeats = BeatSide(outBeats, outBeats.filterIndexed { i, _ -> i % 4 == 0 }, 120.0, 0.9))
+        val inV = inn.copy(headBeats = BeatSide(inBeats, inBeats.filterIndexed { i, _ -> i % 4 == 0 }, 120.0, 0.9))
+        val p = assertNotNull(LoopMix.plan(outV, 200.0, inV, 180.0, 0.0, clear, clear, outVideo = true, inVideo = true))
+        assertTrue(p.out.loopStart in outV.tailBeats!!.downbeats && p.out.loopEnd in outV.tailBeats!!.downbeats)
+        assertTrue(p.inn.loopStart in inV.headBeats!!.downbeats && p.inn.loopEnd in inV.headBeats!!.downbeats)
     }
 
     @Test

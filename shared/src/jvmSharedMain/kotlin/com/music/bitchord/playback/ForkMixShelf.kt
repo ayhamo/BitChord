@@ -51,6 +51,19 @@ class ForkMixShelf {
     @Volatile private var targetHighPassHz = OFF_HZ
     @Volatile private var snapPending = false
     @Volatile private var targetMidDb = 0f
+
+    /**
+     * Whether the low lane is the bass band (editor.md §3 "The bass band", the extension's 9834354 + bb7cefe: a preset's
+     * or a drawing's bass, Spotify's EQ low): the 250 Hz shelf plus peaks at 309 Hz (Q 0.585) and 1475 Hz (Q 0.85), their
+     * gains from [com.music.bitchord.playback.smart.automixv2.ForkV2MixOverride.bassStages], -54 (the band out) to
+     * +6.02 dB. Off: Auto's own bass swap, the shelf alone, -24..0 dB as before.
+     */
+    @Volatile private var targetBand = false
+    private var band = false
+    private var bassPeakState = FloatArray(0)
+    private var bassDipState = FloatArray(0)
+    private val bassPeakCoef = FloatArray(5)
+    private val bassDipCoef = FloatArray(5)
     private var midDb = 0f
     private var midState = FloatArray(0)
     private val midCoef = FloatArray(5)
@@ -228,11 +241,12 @@ class ForkMixShelf {
      * Aims the shelves, in dB (0 = flat), and the cuts, in Hz ([OPEN_HZ] / [OFF_HZ]: no cut), clamped
      * to the range the transition filters take.
      */
-    fun set(lowDb: Float, highDb: Float, lowPassHz: Float = OPEN_HZ, highPassHz: Float = OFF_HZ) {
+    fun set(lowDb: Float, highDb: Float, lowPassHz: Float = OPEN_HZ, highPassHz: Float = OFF_HZ, bassBand: Boolean = false) {
+        targetBand = bassBand
         // A NaN aim is flat / open: coerceIn passes NaN through, and one NaN kept the dB glide walking down 0.5 dB a
         // block for good (or, after a snap, made every coefficient and sample NaN, which process16's roundToInt
         // threw on), and a NaN cutoff stuck the log glide at NaN until the next snap.
-        targetLowDb = if (lowDb.isNaN()) 0f else lowDb.coerceIn(-24f, 0f)
+        targetLowDb = if (lowDb.isNaN()) 0f else if (bassBand) lowDb.coerceIn(BAND_KILL_DB, BAND_BOOST_DB) else lowDb.coerceIn(-24f, 0f)
         targetHighDb = if (highDb.isNaN()) 0f else highDb.coerceIn(-24f, 0f)
         targetLowPassHz = if (lowPassHz.isNaN()) OPEN_HZ else lowPassHz.coerceIn(MIN_HZ, OPEN_HZ)
         targetHighPassHz = if (highPassHz.isNaN()) OFF_HZ else highPassHz.coerceIn(OFF_HZ, MAX_HIGH_PASS_HZ)
@@ -242,8 +256,8 @@ class ForkMixShelf {
     fun open() = set(0f, 0f)
 
     /** Jumps to these settings with no glide and no history (a new mix on a deck that held another's). */
-    fun snap(lowDb: Float, highDb: Float, lowPassHz: Float = OPEN_HZ, highPassHz: Float = OFF_HZ) {
-        set(lowDb, highDb, lowPassHz, highPassHz)
+    fun snap(lowDb: Float, highDb: Float, lowPassHz: Float = OPEN_HZ, highPassHz: Float = OFF_HZ, bassBand: Boolean = false) {
+        set(lowDb, highDb, lowPassHz, highPassHz, bassBand)
         snapPending = true
     }
 
@@ -253,8 +267,8 @@ class ForkMixShelf {
      * first cut (Advanced AutoDJ's filter mix starts the outgoing low-pass at 7 kHz): a click and a
      * sudden dulling, where the transition filters this replaced glided in from open.
      */
-    fun startOpen(lowDb: Float, highDb: Float, lowPassHz: Float = OPEN_HZ, highPassHz: Float = OFF_HZ) {
-        set(lowDb, highDb, lowPassHz, highPassHz)
+    fun startOpen(lowDb: Float, highDb: Float, lowPassHz: Float = OPEN_HZ, highPassHz: Float = OFF_HZ, bassBand: Boolean = false) {
+        set(lowDb, highDb, lowPassHz, highPassHz, bassBand)
         openPending = true
     }
 
@@ -361,6 +375,8 @@ class ForkMixShelf {
             channels = channelCount
             rate = sampleRate
             lowState = FloatArray(channelCount * 2)
+            bassPeakState = FloatArray(channelCount * 2)
+            bassDipState = FloatArray(channelCount * 2)
             midState = FloatArray(channelCount * 2)
             highState = FloatArray(channelCount * 2)
             lowPassState = FloatArray(channelCount * 2)
@@ -370,7 +386,14 @@ class ForkMixShelf {
         val frames = sampleCount / channelCount
         var frame = 0
         while (frame < frames) {
-            lowDb = step(lowDb, targetLowDb)
+            if (band != targetBand) {
+                band = targetBand
+                bassPeakState.fill(0f)
+                bassDipState.fill(0f)
+            }
+            // (the band's deep end moves 3 dB a block: at 0.5 its 54 dB kill lagged a drawn ramp's last step by ~0.1 s;
+            // below -18 dB the band is too quiet for the faster step to click)
+            lowDb = if (band && minOf(lowDb, targetLowDb) < -18f) step(lowDb, targetLowDb, BAND_DEEP_STEP_DB) else step(lowDb, targetLowDb)
             midDb = step(midDb, targetMidDb)
             highDb = step(highDb, targetHighDb)
             lowPassHz = settle(glide(lowPassHz, targetLowPassHz), targetLowPassHz)
@@ -379,7 +402,17 @@ class ForkMixShelf {
             val highOn = !flat(highDb)
             // A shelf back at flat while a cut still runs drops its history, as the cuts do: kept, a later re-engage
             // started from the old z1/z2 (a click).
-            if (lowOn) shelf(lowCoef, LOW_SHELF_HZ, lowDb.toDouble(), low = true) else lowState.fill(0f)
+            val bandOn = band && lowOn
+            if (bandOn) {
+                val g = com.music.bitchord.playback.smart.automixv2.ForkV2MixOverride.bassStages(lowDb.toDouble())
+                shelf(lowCoef, LOW_SHELF_HZ, g[0], low = true)
+                peak(bassPeakCoef, BASS_PEAK_HZ, g[1], BASS_PEAK_Q)
+                peak(bassDipCoef, BASS_DIP_HZ, g[2], BASS_DIP_Q)
+            } else {
+                bassPeakState.fill(0f)
+                bassDipState.fill(0f)
+                if (lowOn) shelf(lowCoef, LOW_SHELF_HZ, lowDb.toDouble(), low = true) else lowState.fill(0f)
+            }
             val midOn = !flat(midDb)
             if (midOn) peak(midCoef, MID_HZ, midDb.toDouble()) else midState.fill(0f)
             if (highOn) shelf(highCoef, HIGH_SHELF_HZ, highDb.toDouble(), low = false) else highState.fill(0f)
@@ -395,6 +428,10 @@ class ForkMixShelf {
                     if (highPassOn) x = svf(highPassCoef, highPassState, c, x, high = true)
                     if (lowPassOn) x = svf(lowPassCoef, lowPassState, c, x, high = false)
                     if (lowOn) x = biquad(lowCoef, lowState, c, x)
+                    if (bandOn) {
+                        x = biquad(bassPeakCoef, bassPeakState, c, x)
+                        x = biquad(bassDipCoef, bassDipState, c, x)
+                    }
                     if (midOn) x = biquad(midCoef, midState, c, x)
                     if (highOn) x = biquad(highCoef, highState, c, x)
                     samples[base + c] = x
@@ -626,6 +663,8 @@ class ForkMixShelf {
 
     private fun clearHistory() {
         lowState.fill(0f)
+        bassPeakState.fill(0f)
+        bassDipState.fill(0f)
         midState.fill(0f)
         highState.fill(0f)
         lowPassState.fill(0f)
@@ -705,11 +744,11 @@ class ForkMixShelf {
     }
 
     /** RBJ peaking band (Web Audio's peaking: Q as it is), normalised: b0, b1, b2, a1, a2 into [k]. */
-    private fun peak(k: FloatArray, hz: Double, db: Double) {
+    private fun peak(k: FloatArray, hz: Double, db: Double, q: Double = MID_Q) {
         val a = 10.0.pow(db / 40)
         val w0 = 2 * PI * (hz.coerceAtMost(rate * 0.45)) / rate
         val cw = cos(w0)
-        val alpha = sin(w0) / (2 * MID_Q)
+        val alpha = sin(w0) / (2 * q)
         val a0 = 1 + alpha / a
         k[0] = ((1 + alpha * a) / a0).toFloat()
         k[1] = (-2 * cw / a0).toFloat()
@@ -718,9 +757,9 @@ class ForkMixShelf {
         k[4] = ((1 - alpha / a) / a0).toFloat()
     }
 
-    private fun step(current: Float, target: Float): Float {
+    private fun step(current: Float, target: Float, max: Float = MAX_STEP_DB): Float {
         val d = target - current
-        return if (abs(d) <= MAX_STEP_DB) target else current + if (d > 0) MAX_STEP_DB else -MAX_STEP_DB
+        return if (abs(d) <= max) target else current + if (d > 0) max else -max
     }
 
     private fun flat(db: Float) = abs(db) < 0.01f
@@ -739,6 +778,15 @@ class ForkMixShelf {
         /** The mid band (editor.md §12 rule 3, fx-plus.js): 1 kHz, Q 0.7. */
         const val MID_HZ = 1_000.0
         private const val MID_Q = 0.7
+
+        /** The bass band's range and its two peaks after the low shelf (editor.md §3 "The bass band"). */
+        const val BAND_KILL_DB = -54f
+        const val BAND_BOOST_DB = 6.0206f
+        const val BASS_PEAK_HZ = 309.0
+        private const val BASS_PEAK_Q = 0.585
+        const val BASS_DIP_HZ = 1_475.0
+        private const val BASS_DIP_Q = 0.85
+        private const val BAND_DEEP_STEP_DB = 3f
 
         /** The in-sink fader's fastest full swing (a drawn gate is an 8 ms ramp). */
         private const val FADER_SEC = 0.005f

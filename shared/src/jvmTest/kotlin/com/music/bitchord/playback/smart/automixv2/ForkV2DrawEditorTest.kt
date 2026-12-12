@@ -16,8 +16,14 @@ class ForkV2DrawEditorTest {
     @Test
     fun heightsAndValuesAreInverse() {
         for (key in ForkV2Drawing.CURVES.keys) for (n in listOf(0.0, 0.25, 0.5, 1.0)) assertEquals(n, E.norm(key, E.value(key, n)), 1e-9, key)
-        assertEquals(1.0, E.norm("bassDb", 0.0), 1e-9)
-        assertEquals(0.0, E.norm("bassDb", -18.0), 1e-9)
+        // the bass on the EQ knob's scale (editor.md §3 "The bass band", the extension's 9834354): 0.5 flat, 0 out, 1 +6.02 dB
+        assertEquals(0.5, E.norm("bassDb", 0.0), 1e-9)
+        assertEquals(0.0, E.norm("bassDb", -54.0), 1e-9)
+        assertEquals(1.0, E.norm("bassDb", ForkV2MixOverride.BASS_BOOST_DB), 1e-9)
+        assertEquals(-54.0, E.value("bassDb", 0.0), 0.0)
+        // the mids and highs as before: -18..0
+        assertEquals(1.0, E.norm("midDb", 0.0), 1e-9)
+        assertEquals(0.0, E.norm("highDb", -18.0), 1e-9)
         assertEquals(1.0, E.norm("lowpassHz", 20000.0), 1e-9)
         assertEquals(1.0, E.norm("highpassHz", 20.0), 1e-9)
     }

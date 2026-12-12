@@ -14,11 +14,12 @@ object ForkV2MixFile {
     const val FORMAT = "vivi-mix"
     const val VERSION = 1
 
-    /** The most mixes in one file (rule 1). */
-    const val MAX = 500
-
-    /** The largest file read, in characters (rule 1: 2 MB). */
-    const val MAX_BYTES = 2 * 1024 * 1024
+    /**
+     * The largest file read, in characters (rule 1: any number of mixes, at most 5 MB; ruled 2026-12-11 [all], the
+     * extension's f90b683, Morph 8801874: the research file grew to 516 mixes, 1.35 MB written out, and 5 MB holds
+     * about 8,500. Until then at most 500 mixes and 2 MB, 300 mixes before 2026-11-28).
+     */
+    const val MAX_BYTES = 5 * 1024 * 1024
 
     private val VIDEO_ID = Regex("^[A-Za-z0-9_-]{11}$")
 
@@ -67,7 +68,7 @@ object ForkV2MixFile {
     @Suppress("UNCHECKED_CAST")
     fun read(text: String): Read {
         fun refuse(why: String) = Read(emptyList(), emptyList(), why)
-        if (text.length > MAX_BYTES) return refuse("the file is over 2 MB: not a Vivimusic mix file")
+        if (text.length > MAX_BYTES) return refuse("the file is over 5 MB: not a Vivimusic mix file")
         val j = runCatching { ForkV2Json.parse(text.removePrefix("﻿")) }.getOrNull()
             ?: return refuse("not a Vivimusic mix file: it is not JSON")
         if (j is Map<*, *> && j["format"] == ForkV2SpotifyMix.FORMAT) return ForkV2SpotifyMix.read(j) // fork: spotify-mixes.md
@@ -77,7 +78,6 @@ object ForkV2MixFile {
         if (v > VERSION) return refuse("this mix file is version ${v.toLong()}, newer than this app reads ($VERSION): update the app to import it")
         val list = j["mixes"] as? List<Any?>
         if (list.isNullOrEmpty()) return refuse("the mix file has no mixes")
-        if (list.size > MAX) return refuse("the mix file has ${list.size} mixes: $MAX is the most")
         return collect(list.mapIndexed { i, e -> (e as? Map<String, Any?>).let { m -> Item(i + 1, m?.get("from"), m?.get("to"), m?.get("override"), null) } })
     }
 

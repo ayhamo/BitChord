@@ -2042,6 +2042,7 @@ private fun BitChordApp(
     val playSongsNext: (List<Song>) -> Unit = { songs -> queueSongs(songs, true) }
     com.music.bitchord.fork.ForkMixQueuePhone(controller, play) // fork: a mix file's "Play these mixes" queues through this controller
     com.music.bitchord.fork.ForkBestMixQueuePhone(controller) // fork: Best Mix order moves this controller's entries (best-mix.md rule 7)
+    com.music.bitchord.fork.ForkMixTestPhone(controller) // fork: dev builds queue a pair from adb, for mix recordings
 
     // ---- Links from outside the app ----
 

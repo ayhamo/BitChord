@@ -64,11 +64,14 @@ class ForkV2LateEntryTest {
     }
 
     @Test
-    fun aFallbackStartsBWithTheMixAndSaysSo() {
+    fun aSongNotAnalysedStillPlaysTheSavedLateStart() {
+        // A not analysed in time: a saved window is no longer a fallback but the saved mix without beat match (editor.md §6,
+        // the extension's 8556df1), an overlap that plays B's late start; was "B starts with it" on the fallback
         val p = plan(late(2.5), from = null)
-        assertEquals(0.0, p.inDelaySec)
-        assertTrue(p.fallback || p.style !in listOf("blend", "crossfade"), p.toString())
-        assertTrue(p.warnings.orEmpty().any { it == "B's late start (2.5 s) isn't played in this kind of mix: B starts with it" }, p.warnings.toString())
+        assertTrue(p.unanalysed, p.toString())
+        assertFalse(p.fallback)
+        assertEquals(2.5, p.inDelaySec)
+        assertTrue(p.warnings.orEmpty().any { it == "a song not analysed in time: the saved mix plays without beat match" }, p.warnings.toString())
         assertFalse(ForkV2Planner.kickLockAllowed(plan(late(2.5))))
     }
 

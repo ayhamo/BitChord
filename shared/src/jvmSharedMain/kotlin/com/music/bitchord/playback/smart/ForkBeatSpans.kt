@@ -24,8 +24,27 @@ import kotlin.math.roundToInt
  */
 object ForkBeatSpans {
 
-    /** Saved with each analysis ([AnalysisStore]); one saved without it is analysed again. */
-    const val VERSION = 1
+    /**
+     * Saved with each analysis ([AnalysisStore]); one saved without it is analysed again, but see [kept]. 2 (2026-12-12,
+     * the extension's 5e103a5 `bc8.v2`, analysis-cases.md "A beat window kept"): double time halved
+     * ([com.music.bitchord.playback.smart.automixv2.ForkV2BeatGrid.halvedTempo]) and a beatless end read from [before].
+     */
+    const val VERSION = 2
+
+    /**
+     * "A beat window kept" rule 3: a saved analysis of [VERSION] is kept, and so is one of version 1 unless a beat
+     * window of it came out empty (no head side, or no tail side on a song over [SPAN_SEC]), which [VERSION] may fill.
+     */
+    fun kept(version: Int, head: Boolean, tail: Boolean, duration: Double): Boolean =
+        version == VERSION || (version == 1 && head && (duration <= SPAN_SEC || tail))
+
+    /**
+     * "A beat window kept" rule 2: when the end span ([tail]) gives no beats (a beatless outro: fewer than 8, or no
+     * tempo in range, or its decode failed), the [SPAN_SEC] before it, so the end grid comes from the last music with
+     * a beat and carries on through the beatless end; null when that span would start before the song does.
+     */
+    fun before(tail: Pair<Double, Double>): Pair<Double, Double>? =
+        if (tail.first >= SPAN_SEC) (tail.first - SPAN_SEC) to tail.first else null
 
     /** The phone's BEAT_WINDOW_SEC. */
     const val SPAN_SEC = 59.0

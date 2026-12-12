@@ -2228,7 +2228,7 @@ class PlaybackService : MediaLibraryService() {
                     transitionFilterA.forkShelf.echoPark(); transitionFilterB.forkShelf.echoPark(); transitionFilterA.forkShelf.fxRest(); transitionFilterB.forkShelf.fxRest() // fork: Automix v2's echo out; an editor mix's in-sink fader, loop and sends (ForkV2Ride)
                 }
 
-                override fun forkShelves(incoming: Boolean, lowDb: Float, highDb: Float, lowPassHz: Float, highPassHz: Float) = (if (incoming) activeFilter else spareFilter).forkShelf.set(lowDb, highDb, lowPassHz, highPassHz) // fork
+                override fun forkShelves(incoming: Boolean, lowDb: Float, highDb: Float, lowPassHz: Float, highPassHz: Float, bassBand: Boolean) = (if (incoming) activeFilter else spareFilter).forkShelf.set(lowDb, highDb, lowPassHz, highPassHz, bassBand) // fork
                 override fun forkEcho(incoming: Boolean, aim: (ForkMixShelf) -> Unit) = aim((if (incoming) activeFilter else spareFilter).forkShelf) // fork
             },
             analysisRunningFor = { item -> trackAnalyzer.isAnalysing(item.mediaId) },

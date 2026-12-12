@@ -79,7 +79,9 @@ class ForkV2Drawing(
         /** automix.js DRAW_CURVES, with the overview's chip names (automix-overview.js CURVES). */
         val CURVES: Map<String, Curve> = linkedMapOf(
             "gain" to Curve("volume", null, 0.0, 1.0, false, "Volume"),
-            "bassDb" to Curve("eq", "bass", ForkV2MixOverride.CUT_DB, 0.0, false, "Bass"),
+            // the bass from the band out to its boost, on Spotify's knob (editor.md §10 table, §3 "The bass band"; the
+            // extension's 9834354): -54..+6.02 dB, where it was -18..0 like the mid and the high
+            "bassDb" to Curve("eq", "bass", ForkV2MixOverride.BASS_KILL_DB, ForkV2MixOverride.BASS_BOOST_DB, false, "Bass"),
             "midDb" to Curve("eq", "mid", ForkV2MixOverride.CUT_DB, 0.0, false, "Mid"),
             "highDb" to Curve("eq", "high", ForkV2MixOverride.CUT_DB, 0.0, false, "High"),
             "lowpassHz" to Curve("effect", "lp", 20.0, 20000.0, true, "Lowpass"),
@@ -142,6 +144,7 @@ class ForkV2Drawing(
         fun pointCurves(drawings: Collection<ForkV2Drawing>, D: Double, beatSec: Double, glide: ForkV2Planner.Glide?): ForkV2Curves {
             val res = ForkV2Curves()
             res.durationSec = D
+            res.bassBand = true // (a drawn bass is on Spotify's knob: the band, editor.md §3, §10)
             for (lane in KEYS.keys) {
                 val d = drawings.firstOrNull { it.lane == lane } ?: continue
                 for (s in listOf(true, false)) for (key in KEYS[lane]!!) {

@@ -21,7 +21,7 @@ class ForkDesktopMixFilesTest {
 
             val big = dir.resolve("big.json")
             Files.write(big, ByteArray(ForkV2MixFile.MAX_BYTES + 1))
-            assertEquals("the file is over 2 MB, not a mix file", assertIs<ForkDesktopMixFiles.Read.Failed>(ForkDesktopMixFiles.read(big)).why)
+            assertEquals("the file is over 5 MB, not a mix file", assertIs<ForkDesktopMixFiles.Read.Failed>(ForkDesktopMixFiles.read(big)).why)
 
             assertEquals("the file could not be read", assertIs<ForkDesktopMixFiles.Read.Failed>(ForkDesktopMixFiles.read(dir.resolve("missing.json"))).why)
             assertFalse(ForkDesktopMixFiles.write(dir.resolve("no/such/dir/x.json"), "x"))

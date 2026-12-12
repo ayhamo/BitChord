@@ -25,16 +25,25 @@ class ForkV2WindowToEndTest {
     @Test
     fun aPlacedWindowRunsIntoTheFadingOutro() {
         val p = plan(ov("""{"preset":"smooth","bars":8,"window":{"out":{"sec":176.4}}}"""))
-        // played at the nearest beat (a seconds-only window, editor.md §6), not pulled back to the music end's 165.7
-        assertEquals(176.4, p.mixOutTrackTime, 0.26)
+        // played at its second (a seconds-only window, editor.md §6, ruled 2026-12-11), not pulled back to the music end's 165.7
+        assertEquals(176.4, p.mixOutTrackTime, 1e-9)
         assertTrue(p.warnings.orEmpty().none { it.contains("the mix-out") }, p.warnings.toString())
     }
 
+    /**
+     * editor.md §6, ruled 2026-12-08 [all] (the extension's 8270292): a placed window may run past A's end, A playing out
+     * inside the mix, as long as A still plays a bar of it (Spotify's Sorry -> One Dance runs 6 s past Sorry's end).
+     */
     @Test
-    fun aPlacedWindowStillEndsBeforeA() {
+    fun aPlacedWindowMayRunPastAsEndWithABarOfItLeftToA() {
         val p = plan(ov("""{"preset":"smooth","bars":8,"window":{"out":{"sec":196.0}}}"""))
-        assertTrue(p.mixOutTrackTime + p.durationSec <= 201.0 - 0.3 + 1e-6, "${p.mixOutTrackTime} + ${p.durationSec}")
-        assertTrue(p.warnings.orEmpty().any { it.contains("the mix-out") }, p.warnings.toString())
+        assertEquals(196.0, p.mixOutTrackTime, 1e-9)
+        assertTrue(p.mixOutTrackTime + p.durationSec > 201.0, "${p.mixOutTrackTime} + ${p.durationSec}")
+        assertTrue(p.warnings.orEmpty().none { it.contains("the mix-out") }, p.warnings.toString())
+        // 200 s: A wouldn't play a bar (2 s) of it by 200.7 s, so it moves back
+        val q = plan(ov("""{"preset":"smooth","bars":8,"window":{"out":{"sec":200.0}}}"""))
+        assertTrue(q.mixOutTrackTime + 2.0 <= 201.0 - 0.3 + 1e-6, "${q.mixOutTrackTime}")
+        assertTrue(q.warnings.orEmpty().any { it.contains("the mix-out") }, q.warnings.toString())
     }
 
     /** editor.md §6, ruled 2026-11-26 [all]: B's placed mix-in may run until the window ends 0.3 s before B does (was 10 s). */
@@ -54,7 +63,7 @@ class ForkV2WindowToEndTest {
     fun theEditorsLimitIsAsLengthLessTheSpan() {
         val m = ForkV2Planner.Plan().apply { style = "crossfade"; durationSec = 16.0 }
         val l = ForkV2EditorGeometry.windowLimits(m, a, b, 60.0)
-        assertEquals(201.0 - 0.3 - 16.0, l.outHi, 1e-9)
+        assertEquals(201.0 - 0.3 - 2.0, l.outHi, 1e-9) // a bar of it (2 s with no tempo) left to A
         assertEquals("the window has to end before A does", ForkV2EditorGeometry.LIMIT_WHY_OUT[1])
     }
 }

@@ -79,6 +79,8 @@ internal object ForkDesktopAutomixStyle {
         ForkMixPicks.style = _style.value
         runCatching { ForkV2EvidenceStore.install(DesktopAnalysisRuntime.analysisHome()) }
         ForkDesktopAppleAnalysis.install() // Apple Music's analysis and Best Mix (apple-analysis.md, best-mix.md)
+        // Apple-made grids are Apple's: no weak-grid refit on them (analysis-cases.md "A weak grid at the other end's tempo")
+        com.music.bitchord.playback.smart.automixv2.ForkV2BarPhase.appleMade = { com.music.bitchord.playback.smart.automixv2.ForkAppleAnalysisStore.sourceOf(it) != null }
         ForkDesktopKickLock.install()
         ForkDesktopMixFiles.install() // the transition editor's mix import and export
     }
@@ -92,7 +94,8 @@ internal object ForkDesktopAutomixStyle {
  *   and each moment is the plan's mix clock at that share of it ([ForkV2Transition.mixTime]).
  * - Faders: the decks' gain lanes, evaluated per 64-frame sub-block of the mix ([gains]; 1.3 ms at
  *   48 kHz), in place of [DesktopTransitionRide]'s.
- * - EQ and cuts: both decks' shelves and 12 dB/oct low- and high-pass in their [ForkMixShelf]
+ * - EQ and cuts: both decks' shelves and 12 dB/oct low- and high-pass in their [ForkMixShelf]; a preset's or a drawing's
+ *   bass as Spotify's band (editor.md §3 "The bass band": the shelf plus peaks at 309 and 1475 Hz, -54..+6.02 dB)
  *   ([shelve]), aimed once per mix block and gliding to it per 64 frames (0.5 dB a step, a
  *   geometric Hz glide) so no step clicks; the 24 dB transition filters are held open ([aim]).
  * - Rates: a constant stretch is the engine's own (the incoming deck's tempo buffer at the plan's
@@ -203,8 +206,8 @@ internal object ForkDesktopV2 {
         incomingShelf.aimMid(frame.inMidDb)
         // The outgoing song is playing: it starts open and glides into the curve, as the transition filters did.
         // The incoming one is silent here, so it can start right on the curve.
-        outgoingShelf.startOpen(frame.outLowDb, frame.outHighDb, frame.outLowPassHz, frame.outHighPassHz)
-        incomingShelf.snap(frame.inLowDb, frame.inHighDb, frame.inLowPassHz, frame.inHighPassHz)
+        outgoingShelf.startOpen(frame.outLowDb, frame.outHighDb, frame.outLowPassHz, frame.outHighPassHz, frame.outBassBand)
+        incomingShelf.snap(frame.inLowDb, frame.inHighDb, frame.inLowPassHz, frame.inHighPassHz, frame.inBassBand)
     }
 
     /**
@@ -225,8 +228,10 @@ internal object ForkDesktopV2 {
         t.frameAt(t.mixTime(progress.coerceIn(0f, 1f).toDouble()), frame)
         t.echo?.let { outgoingShelf.echoCatch(it.delaySec, it.beats, it.feedback, it.cutSec) } // the echo out rings from the blend's start
         if (t.loopSongSec > 0) outgoingShelf.loopStart(t.loopOutputSec) // the Looping lane from the mix-out (editor.md §13)
-        outgoingShelf.set(frame.outLowDb, frame.outHighDb, frame.outLowPassHz, frame.outHighPassHz)
-        incomingShelf.set(frame.inLowDb, frame.inHighDb, frame.inLowPassHz, frame.inHighPassHz)
+        // (a preset's or a drawing's bass is Spotify's band, -54..+6.02 dB on the shelf and its two peaks; Auto's own swap
+        // the shelf alone: editor.md §3 "The bass band", the frame's outBassBand / inBassBand)
+        outgoingShelf.set(frame.outLowDb, frame.outHighDb, frame.outLowPassHz, frame.outHighPassHz, frame.outBassBand)
+        incomingShelf.set(frame.inLowDb, frame.inHighDb, frame.inLowPassHz, frame.inHighPassHz, frame.inBassBand)
         outgoingShelf.aimMid(frame.outMidDb)
         incomingShelf.aimMid(frame.inMidDb)
         feeding = t.effects

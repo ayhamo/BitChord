@@ -11,8 +11,8 @@ import kotlinx.coroutines.flow.update
 /**
  * Fork: the Automix overview's picks per pair of songs, as in the YouTube Music extension
  * (`crossfade.js` `pairPicks`, `automix-overview.js`): a style (Auto, Loop, Blend, Filter, Fade) and a
- * length (Auto, 4 to 32 bars), kept for the next time the same two songs meet, for the last
- * [ForkV2MixOverride.MAX_UNLOCKED] unlocked pairs (the store's cap).
+ * length (Auto, 4 to 32 bars), kept for the next time the same two songs meet, for every pair
+ * (the store has no cap since 2026-12-11, editor.md §1).
  *
  * Only Automix v2 reads them ([AutomixStyle.V2]): it plans in fork code
  * ([com.music.bitchord.playback.smart.automixv2.ForkV2Automix]), so upstream's planner stays
@@ -96,6 +96,15 @@ object ForkMixPicks {
     /** Preview starts this long before a loop mix's first loop (the extension's 8 s). */
     const val PREVIEW_LOOP_LEAD_SEC = 8.0
 
+    /**
+     * The loop lead Preview uses on this app: [PREVIEW_LOOP_LEAD_SEC], or more where the app's loop mix needs it. The
+     * phone sets 10 s (2026-12-12): its loop plan is kept only while the loop is 9 s or more ahead
+     * (CrossfadeController `LOOP_MIN_LEAD_MS`), so a Preview at 8 s threw the plan away and planned again from the new
+     * playhead + 15 s, and the loop previewed never played. At 10 s the plan stays and its decks build at once (12 s).
+     */
+    @Volatile
+    var previewLoopLeadSec = PREVIEW_LOOP_LEAD_SEC
+
     /** And this long before a blend, its tempo ramp included (the extension's hand lead + tail lead). */
     const val PREVIEW_BLEND_LEAD_SEC = 10.0
 
@@ -142,9 +151,10 @@ object ForkMixPicks {
     var pause: (() -> Unit)? = null
 
     /** Each app's player hands over (or, with nulls, takes back) [seek] and [pause] together. */
-    fun attach(seek: ((Long) -> Unit)?, pause: (() -> Unit)?) {
+    fun attach(seek: ((Long) -> Unit)?, pause: (() -> Unit)?, loopLeadSec: Double = PREVIEW_LOOP_LEAD_SEC) {
         this.seek = seek
         this.pause = pause
+        previewLoopLeadSec = loopLeadSec
     }
 
     fun pair(fromId: String, toId: String) = "$fromId->$toId"

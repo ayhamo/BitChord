@@ -726,7 +726,7 @@ class DesktopPlaybackEngine(
         nextLocalStream = local
         // Measured on YouTube Opus (or the file) whatever will end up serving it, so Automix has
         // its analysis without anything being fetched from the source that will play it.
-        if (automixEnabled && !song.isVideoOrigin) {
+        if (automixEnabled && (!song.isVideoOrigin || ForkDesktopAutomixStyle.style.value == com.music.bitchord.playback.smart.AutomixStyle.V2)) { // fork: + a music video under Automix v2, which mixes them (the extension's versions.md since 2026-12-01; club pair 9, Sorry -> One Dance)
             analyzer.focusOn(_state.value.song?.videoId, song.videoId) // fork (Desktop Revived a5603aa5)
             analyzer.request(song, local, song.durationText.durationSeconds())
         }

@@ -91,7 +91,7 @@ class AnalysisStore(
             // way, and a wrong beat grid is worse than none — so it is dropped
             // and re-earned rather than migrated.
             require(stored.version == SCHEMA_VERSION) { "schema ${stored.version}" }
-            require(stored.forkBeatSpans == ForkBeatSpans.VERSION) { "beats from the model windows (fork ${stored.forkBeatSpans})" } // fork: re-earned with ForkBeatSpans
+            require(ForkBeatSpans.kept(stored.forkBeatSpans, stored.headBeats != null, stored.tailBeats != null, stored.duration)) { "beats from the model windows, or a beat window empty (fork ${stored.forkBeatSpans})" } // fork: re-earned with ForkBeatSpans (version 1 kept with both beat windows)
             require(!com.music.bitchord.playback.smart.automixv2.ForkAppleAnalysisStore.staleAnalysis(trackId)) { "made by an older Apple analysis (apple-analysis.md 5.8)" } // fork: Apple-made analyses redone once under +apple2
             require(stored.forkKeyStrength == ForkKeyStrength.VERSION) { "key confidence as a score gap (fork ${stored.forkKeyStrength})" } // fork: re-earned with r (ForkKeyStrength)
             stored.toAnalysis(trackId)

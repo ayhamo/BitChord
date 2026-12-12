@@ -69,6 +69,13 @@ object ForkV2Planner {
         /** blend | filter | crossfade | loop */
         var style: String = ""
         var fallback = false
+
+        /**
+         * A saved mix planned before both songs were analysed (editor.md §6 "A song not analysed yet"; the extension's
+         * 8556df1, Morph 82738c5): played as saved, on its window in seconds and the file's tempo, without beat match.
+         * The player plans it again with beat match once both songs are analysed, while there is time ([replanUnanalysed]).
+         */
+        var unanalysed = false
         var reason: String? = null
 
         /** The editor's preset whose curves replaced the planner's (editor.md §9), or null. */
@@ -122,6 +129,13 @@ object ForkV2Planner {
         var mixInTrackTime = 0.0
         var rate = 1.0
         var outRate = 1.0
+
+        /**
+         * Sync's glide back after the blend: B's rate change a second (editor.md §4, plan.schema.json glideBackPerSec;
+         * [SYNC_BACK_PER_SEC], Spotify's 0.5%). 0: absent, the deck's own 1% a second ([ForkV2Mix.GLIDE_STEP] every
+         * [ForkV2Mix.GLIDE_STEP_SEC]), as Auto's blend glides back.
+         */
+        var glideBackPerSec = 0.0
         var rampBeats = 0
         var rampSongSec = 0.0
         var beatSec = Double.NaN
@@ -161,6 +175,7 @@ object ForkV2Planner {
             val p = Plan()
             p.style = style
             p.fallback = fallback
+            p.unanalysed = unanalysed
             p.reason = reason
             p.preset = preset
             p.loopSec = loopSec
@@ -192,6 +207,7 @@ object ForkV2Planner {
             p.mixInTrackTime = mixInTrackTime
             p.rate = rate
             p.outRate = outRate
+            p.glideBackPerSec = glideBackPerSec
             p.rampBeats = rampBeats
             p.rampSongSec = rampSongSec
             p.beatSec = beatSec
@@ -347,6 +363,12 @@ object ForkV2Planner {
     internal const val MAX_SLOW_DOWN = 0.1
     internal const val MAX_SPEED_UP = 0.25
     const val TEMPO_STEP_PER_BEAT = 0.0075
+
+    /**
+     * Sync's glide back after the window, a rate a second (editor.md §4; Spotify's, measured 2026-12-08 on its DJ club
+     * Mixes: about 0.5%, B's ramp after the mix 7.5-16.5 s for 5-8%). Auto's own blend keeps the deck's 1%.
+     */
+    const val SYNC_BACK_PER_SEC = 0.005
     internal const val FILTER_MAX_BARS = 8
     internal const val FALLBACK_SEC = 12.0
 
@@ -448,13 +470,19 @@ object ForkV2Planner {
         }
         folded.note?.let { warnings.add(it) }
         if (ov != null && !ov.loop()) {
+            // A saved preset and a song not analysed yet, with neither window nor length to play it on as saved (planFor's
+            // unanalysed plan): the plain fade, said rather than dropped in silence (editor.md §6, the extension's 8556df1;
+            // before, it played the plain fade and said nothing: The Hills -> After Hours, 2026-12-03)
+            if (p.fallback && (from == null || to == null) && ov.preset != null) warnings.add("a song not analysed in time: a plain fade instead of the saved mix")
             if (warnings.isNotEmpty()) p.warnings = warnings
             if (ov.`in` != null) p.windowIn = true // placed by the user: the kick lock leaves it
             if (p.style == "blend" && (ov.beatMatchOf() == "sync" || ov.beatMatchOf() == "glide")) p.pickedTempo = true
             val both = from != null && to != null
-            // a drawing's beats (editor.md §10 rule 4): the mix's beat of A, its glide steps; with no beat match, A's own beat
+            // a drawing's beats (editor.md §10 rule 4): the mix's beat of A, its glide steps; with no beat match, the file's
+            // tempo (a saved mix's beats on its gridBpm: the same seconds as its length, [overlap]; editor.md §6, ruled
+            // 2026-12-08 [all], the extension's 8270292), else A's own beat, else 0.5 s
             val beatMatched = p.style != "crossfade" && p.barSec > 0
-            val drawBeat = if (beatMatched) p.barSec / 4 else ForkV2EditorGeometry.editorGrid(from, true)?.beatSec ?: 0.5
+            val drawBeat = if (beatMatched) p.barSec / 4 else if (ov.gridBpm > 0) 60 / ov.gridBpm else ForkV2EditorGeometry.editorGrid(from, true)?.beatSec ?: 0.5
             val pc = if (!(p.fallback && !both)) {
                 ForkV2MixOverride.presetCurves(ov, p.durationSec, if (p.style == "crossfade") Double.NaN else p.beatSec, drawBeat, if (beatMatched) p.glide else null)
             } else null
@@ -508,19 +536,29 @@ object ForkV2Planner {
             warnings?.add("no room left in this song for the window asked for")
             return base
         }
-        val want = if (bars > 0 && fromGrid != null) bars * fromGrid.barSec else if (base.durationSec > 0) base.durationSec else FALLBACK_SEC
-        if (bars > 0 && fromGrid != null && want > room + 0.01 && warnings != null) {
+        // A saved mix's length in the file's seconds: its bars on gridBpm, Spotify's own seconds, whatever tempo this app
+        // reads for A, folded or not (editor.md §6, mix-file.md rule 4, ruled 2026-12-08 [all]: Just Can't Get Enough ->
+        // One Kiss, 16 bars drawn at 128 BPM, read here at 90, played 42.5 s for Spotify's 30.0 s); else on A's grid
+        val barSec = if (ov != null && ov.gridBpm > 0) 240 / ov.gridBpm else fromGrid?.barSec ?: Double.NaN
+        val counted = bars > 0 && barSec > 0
+        val want = if (counted) bars * barSec else if (base.durationSec > 0) base.durationSec else FALLBACK_SEC
+        if (counted && outW == null && want > room + 0.01 && warnings != null) {
             warnings.add(forkV2Format("%d bars don't fit before the end: %.1f s", bars, room))
         }
-        val D = min(want, room)
-        val hi = max(earliest, end - 0.3 - D)
+        // A placed mix-out keeps the whole length and may run past A's end, A playing out inside the mix with a bar of
+        // it left to A ([lastBar]; ruled 2026-12-08 [all], Spotify's Sorry -> One Dance); a length alone fits before
+        // the end, as long as there is room
+        val D = if (outW != null) want else min(want, room)
+        val hi = max(earliest, end - 0.3 - (if (outW != null) lastBar(D, barSec) else D))
         var mixOut = hi
         if (outW != null && outW.sec < earliest - 0.01) {
             warnings?.add(playedNote(outW.sec))
         } else if (outW != null) {
             mixOut = clampWindow(outW.sec, earliest, hi, "the mix-out", warnings, fromGrid)
         }
-        val mixIn = if (inW != null) clampWindow(inW.sec, 0.0, inRoom(next, D), "the mix-in", warnings, gridOf(next)) else base.mixInTrackTime
+        // (a next song not analysed yet has no length here: its mix-in as saved, the extension's 8556df1; inRoom's 0 for an
+        // unknown length would have put every saved mix-in at 0:00)
+        val mixIn = if (inW != null) clampWindow(inW.sec, 0.0, if (next.stub) Double.POSITIVE_INFINITY else inRoom(next, D), "the mix-in", warnings, gridOf(next)) else base.mixInTrackTime
         base.fallback = false
         base.mixOutTrackTime = mixOut
         base.durationSec = D
@@ -553,6 +591,22 @@ object ForkV2Planner {
      */
     internal fun inRoom(next: ForkV2Analysis, span: Double): Double =
         if (next.durationSec > 0 && span.isFinite()) max(0.0, next.durationSec - 0.3 - span) else 0.0
+
+    /**
+     * What of a placed window A must still play (editor.md §6, ruled 2026-12-08 [all]; automix.js lastBar, the extension's
+     * 8270292): a bar of it, the span itself when shorter, 2 s with no tempo. The rest may run past A's end (Spotify's
+     * Sorry -> One Dance, 6 s of its 19.2 s past Sorry's end on its DJ club Mixes): A plays out inside the mix.
+     */
+    internal fun lastBar(span: Double, barSec: Double): Double = min(span, if (barSec > 0) barSec else 2.0)
+
+    /**
+     * Is a saved mix planned before its songs were analysed ([Plan.unanalysed]) to be planned again now (editor.md §6 "A
+     * song not analysed yet"; crossfade.js, the extension's 8556df1; Morph's Automix.replanUnanalysed): both songs
+     * analysed, and still time to plan and arm the mix again, 6 s to spare before its hand-over ([ForkV2Mix.HAND_LEAD]
+     * before the mix-out). The spec's "up to 10 s before its mix-out" is that: 4 + 6.
+     */
+    fun replanUnanalysed(p: Plan?, bothAnalysed: Boolean, pos: Double): Boolean =
+        p != null && p.unanalysed && bothAnalysed && pos < p.mixOutTrackTime - ForkV2Mix.HAND_LEAD - 6
 
     /** A saved mix-out the playhead has passed: the planner's own plays (editor.md §6). */
     internal fun playedNote(sec: Double): String =
@@ -588,6 +642,17 @@ object ForkV2Planner {
         val bm = pick?.beatMatchOf() ?: "auto" // an imported mix plays as Sync (mix-file.md rule 6)
         val family = pick?.family
 
+        // A saved mix and a song not analysed yet (editor.md §6 "A song not analysed yet", the extension's 8556df1, Morph
+        // 82738c5; live 2026-12-03, The Hills -> After Hours): a mix with a window or a length plays as saved, on its window
+        // in seconds, its length and drawn beats on the file's gridBpm ([overlap]; else 0.5 s a beat), without beat match;
+        // marked, so the player plans it again once both songs are analysed ([replanUnanalysed]). The phone's decks play it
+        // from the decoded audio, which comes before the analysis. Before, it played the plain fade and said nothing.
+        if (!both && forced && !pick!!.loop() && (pick.out != null || pick.`in` != null || pick.pinnedBars() > 0)) {
+            warnings.add("a song not analysed in time: the saved mix plays without beat match")
+            val p = overlap(cur, next, null, pick, earliest, "songs not analysed in time", warnings)
+            if (!p.fallback) p.unanalysed = true
+            return p
+        }
         if (bm == "off" && both) {
             return overlap(cur, next, fromGrid, pick, earliest, if (family != null || pick!!.migrated) "picked in the overview" else "beat match off", warnings)
         }
@@ -658,7 +723,7 @@ object ForkV2Planner {
         }
         // Tempo only moves up: the next song faster, the playing one is brought up to it before the
         // blend; slower, it is sped up. Automix v2: over 4% apart, a glide on both songs instead
-        // (glideSteps). The editor's Sync: always the speed-up; Glide: always the glide.
+        // (glideSteps). The editor's Sync: A's tempo held, B brought to it (below); Glide: always the glide.
         // (each song's speed from its playlist, spotify-mixes.md rule 10: A at its speed with no ramp or glide, B at
         // its speed times what is left between the played tempos (A's played tempo), gliding back to its speed after
         // the mix; this one may slow a song)
@@ -667,8 +732,14 @@ object ForkV2Planner {
         else if (bm == "glide") (if (abs(ratio - 1) > 1e-4) 1 / ratio else Double.NaN)
         else if (v3 && stretchOf(ratio) > V2_MAX_CONSTANT) 1 / ratio else Double.NaN
         val gliding = !glideQ.isNaN()
-        val rate = if (sp) s.speedIn * ratio else if (gliding) 1.0 else if (ratio < 1) 1.0 else ratio
-        val outRate = if (sp) s.speedOut else if (gliding) 1.0 else if (ratio < 1) 1 / ratio else 1.0
+        // Sync picked (an imported mix plays as Sync): Spotify's way (DJ club Mixes, editor.md §4, ruled 2026-12-08 [all];
+        // the extension's 8270292): A at its own tempo through the window, B at A's tempo, slowed or sped up, then B back
+        // to its own after the window at SYNC_BACK_PER_SEC. Until then Sync moved tempo only up, as Auto still does: B
+        // faster, A was brought up to it before the window, the mix shorter than Spotify's (Sorry -> One Dance 18.5 s,
+        // Spotify 19.2 s) and B ahead of Spotify's by up to 1.5 s.
+        val sync = bm == "sync" && !sp
+        val rate = if (sp) s.speedIn * ratio else if (gliding) 1.0 else if (sync || ratio >= 1) ratio else 1.0
+        val outRate = if (sp) s.speedOut else if (gliding) 1.0 else if (sync || ratio >= 1) 1.0 else 1 / ratio
         val rampBeats = if (!sp && outRate > 1.0001) ceil((outRate - 1) / TEMPO_STEP_PER_BEAT).toInt() else 0
         val rampSongSec = rampBeats * fromGrid.beatSec
         // AutoDJ's key-aware length (its own toggle); Automix v2: Orchard's key score, always on
@@ -717,12 +788,16 @@ object ForkV2Planner {
         } else if (wOut != null) {
             // up to A's length − 0.3, not its music end (editor.md §6, ruled 2026-11-26 [all]): a placed window may run
             // through A's fading outro, as Spotify's do (its Lush Life → Lean On mix-out at 176.4 s was pulled to 163.4 s); extension 45841b0
-            mixOut = clampWindow(wOut.sec, first, max(first, cur.durationSec - 0.3 - outSpan), "the mix-out", warnings, fromGrid)
+            // (and past it, A playing out inside the mix as Spotify's do: A still plays a bar of the window, editor.md §6,
+            // ruled 2026-12-08 [all] on Sorry -> One Dance, whose saved mix-out we moved 7 s earlier; the extension's 8270292)
+            mixOut = clampWindow(wOut.sec, first, max(first, cur.durationSec - 0.3 - lastBar(outSpan, fromGrid.barSec)), "the mix-out", warnings, fromGrid)
         }
         if (wOut != null && wOut.moved) warnings.add("the mix-out moved with a new beat grid")
         // (the curator blend too close to the end: the usual blend, as its other fallbacks, not a hand-over)
         if (curator && mixOut + outSpan > cur.durationSec - 0.3) return usual()
-        if (mixOut + outSpan > cur.durationSec - 0.3) {
+        // a placed mix-out plays its whole window, A ending inside it (editor.md §6 "A length that doesn't fit")
+        val placed = wOut != null && wOut.sec >= first - 0.01
+        if (!placed && mixOut + outSpan > cur.durationSec - 0.3) {
             if (forced) {
                 warnings.add("too close to the end for the window asked for")
                 return overlap(cur, next, fromGrid, pick, earliest, "too close to the end for a blend", warnings)
@@ -883,6 +958,8 @@ object ForkV2Planner {
         p.rampBeats = rampBeats
         p.rampSongSec = rampSongSec
         p.beatSec = fromGrid.beatSec
+        // (Sync's own glide back, Spotify's 0.5% a second: editor.md §4; absent, the deck's 1%)
+        if (sync && glide == null && abs(p.rate - 1) >= 0.002) p.glideBackPerSec = SYNC_BACK_PER_SEC
         p.bars = effBars
         p.swapDb = if (effBars >= FULL_SWAP_MIN_BARS) KILL_DB else SHORT_BLEND_KILL_DB
         p.barSec = if (glide != null) dur / effBars else fromGrid.barSec / outRate

@@ -36,6 +36,17 @@ class ForkV2Curves {
     /** The Looping lane's length in beats (plan curves.loopBeats, editor.md §13); 0 without one. */
     var loopBeats = 0
 
+    /**
+     * What [out]'s and [in]'s `bassDb` mean (plan.schema.json bassDb; editor.md §3 "The bass band"). true: a preset's
+     * or a drawing's, the band under 300 Hz from [ForkV2MixOverride.BASS_KILL_DB] (out) to
+     * [ForkV2MixOverride.BASS_BOOST_DB], which an engine plays on the 250 Hz low shelf and the two peaks after it, their
+     * gains from [ForkV2MixOverride.bassStages]. false: Auto's own swap (the planner's KILL_DB, the loop mix's
+     * BASS_CUT_DB), the low-shelf gain alone, as before. The extension tells them apart by who drew the curve; Morph by
+     * a deck's lowDb being a preset's (Mix.java Deck.bassBand); here the curves carry it, so the overview and both
+     * engines read one flag. Set by [ForkV2MixOverride.namedCurves] and [ForkV2Drawing.pointCurves].
+     */
+    var bassBand = false
+
     companion object {
         /** A blend, filter mix or crossfade plan's curves (automix.js blendCurves). */
         internal fun blend(m: ForkV2Planner.Plan): ForkV2Curves {

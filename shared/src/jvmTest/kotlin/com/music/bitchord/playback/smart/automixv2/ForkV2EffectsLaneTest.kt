@@ -88,10 +88,13 @@ class ForkV2EffectsLaneTest {
         val b = ForkV2MixOverride.presetCurves(custom("eq" to "bassFadeOut"), 16.0, 0.5)!!
         val bass = b.out["bassDb"]!!
         assertEquals(17, bass.size)
+        // the knob down a half cosine over the first half (bb4181b): its middle is the knob at 0.25 (-9.03 dB), its end the
+        // band out (-54 dB, editor.md §3 "The bass band"), held to the end
         val cut = G.curveAt(bass, 8.0, false, 0.0)
-        assertTrue(cut < -10)
-        assertEquals(cut / 2, G.curveAt(bass, 4.0, false, 0.0), 1e-6)
+        assertEquals(ForkV2MixOverride.BASS_KILL_DB, cut, 1e-9)
+        assertEquals(ForkV2MixOverride.bassDbOfY(0.25), G.curveAt(bass, 4.0, false, 0.0), 1e-6)
         assertEquals(cut, G.curveAt(bass, 16.0, false, 0.0), 1e-6)
+        assertTrue(b.bassBand)
         assertNull(b.`in`["bassDb"])
     }
 

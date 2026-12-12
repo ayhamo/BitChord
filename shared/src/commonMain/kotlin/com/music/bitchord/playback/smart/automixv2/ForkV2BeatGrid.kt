@@ -84,8 +84,20 @@ object ForkV2BeatGrid {
         val kept = gaps.filter { abs(it - rough) <= rough * 0.2 }.toDoubleArray()
         val interval = median(if (kept.size >= 4) kept else gaps)
         if (interval <= 0) return 0.0
-        val bpm = 60 / interval
+        val bpm = halvedTempo(60 / interval)
         return if (bpm >= 40 && bpm <= 220) bpm else 0.0
+    }
+
+    /**
+     * analysis-cases.md "A beat window kept" rule 1 (the extension's 5e103a5, analysis.worker.js): a window the beat
+     * model read at double time (every eighth note, over 220 BPM; Clarity's opening at 255) is halved until it is 220
+     * or under, not thrown away. Before, such a window gave no beat side at all and the grid fell back to the DSP's.
+     * The beats stay as the model marked them. Also [com.music.bitchord.playback.smart.BeatTracker.tempoFromBeats]'s.
+     */
+    fun halvedTempo(bpm0: Double): Double {
+        var bpm = bpm0
+        while (bpm > 220) bpm /= 2
+        return bpm
     }
 
     /** Regularity of the spacing and decisiveness of the peaks, capped at 0.95 (BeatTracker.gridConfidence). */

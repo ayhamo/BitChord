@@ -45,7 +45,7 @@ fun ForkMixFilesPhone() {
             }
             when (read) {
                 null -> job.second("the file could not be read")
-                ForkMixFileRead.Over -> job.second("the file is over 2 MB, not a mix file")
+                ForkMixFileRead.Over -> job.second("the file is over 5 MB, not a mix file") // (mix-file.md rule 1: 5 MB since 2026-12-11)
                 is ForkMixFileRead.Bytes -> job.first(read.bytes.toString(Charsets.UTF_8))
             }
         }

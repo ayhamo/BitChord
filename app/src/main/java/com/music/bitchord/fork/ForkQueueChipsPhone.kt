@@ -60,7 +60,7 @@ object ForkQueueChipsPhone {
         transitioning = busy
         activePlayer = player
         // The Automix overview's Preview moves the playing song on the same active player, and its ■ pauses (ForkMixPicks).
-        com.music.bitchord.playback.smart.ForkMixPicks.attach(seek = { ms -> player()?.seekTo(ms) }, pause = pause)
+        com.music.bitchord.playback.smart.ForkMixPicks.attach(seek = { ms -> player()?.seekTo(ms) }, pause = pause, loopLeadSec = 10.0) // (10 s: the loop plan is kept from 9 s ahead, CrossfadeController LOOP_MIN_LEAD_MS)
         ForkQueueChips.install { candidates, isCurrent ->
             withContext(Dispatchers.Main) {
                 val active = player() ?: return@withContext false

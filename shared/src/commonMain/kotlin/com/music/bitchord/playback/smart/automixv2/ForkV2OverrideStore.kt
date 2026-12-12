@@ -16,10 +16,10 @@ import kotlinx.coroutines.flow.update
  *   [ForkV2MixOverride.toJson] writes it. Each app hands in where that string lives ([install]):
  *   the phone's `ForkSettings` (a backed-up pref), the PC's `ForkDesktopAutomixStyle`
  *   (DesktopPersistence).
- * - **The cap** (editor.md §1): at most [ForkV2MixOverride.MAX_UNLOCKED] unlocked overrides, the
- *   oldest `savedAt` going first. Locked ones don't count and are never evicted; they have a cap of
- *   their own, [ForkV2MixOverride.MAX_LOCKED], and a lock past it is refused with [LOCK_CAP_REFUSAL]
- *   (crossfade.js setPairPick's wording, the master; the phone patches word it differently).
+ * - **No cap** (editor.md §1, ruled 2026-12-11 [all]; the extension's f90b683, Morph 8801874): every
+ *   override is kept, locked or not. Until then 500 unlocked, the oldest `savedAt` going first, and 500
+ *   locked, a lock past that refused ("500 pairs are locked already: unlock one first"); the mix file's
+ *   cap went with it, so a file of any size is kept whole. A lock is the user saying "keep this one".
  * - **Auto is the reset:** an override that normalizes to nothing but Auto is deleted, so a lock
  *   alone keeps nothing.
  *
@@ -43,9 +43,6 @@ object ForkV2OverrideStore {
         val i = key.indexOf('>')
         return if (i > 0) key.substring(0, i) to key.substring(i + 1) else null
     }
-
-    /** The refusal for a lock past the locked cap (crossfade.js setPairPick). */
-    val LOCK_CAP_REFUSAL = "${ForkV2MixOverride.MAX_LOCKED} pairs are locked already: unlock one first"
 
     /**
      * The refusal for a lock on a pair with no edit: a lock alone normalizes to Auto and would be
@@ -77,7 +74,7 @@ object ForkV2OverrideStore {
 
     /**
      * saves (normalized, savedAt = now, v, engine); returns null when saved, else the refusal sentence
-     * shown to the user (e.g. the locked cap)
+     * shown to the user. Nothing is refused since the caps went (2026-12-11); callers still read it.
      *
      * [override] is the pair's whole edit, lock included: an editor changing one field starts from
      * [get]'s copy. An override that normalizes to Auto removes the pair ([reset]).
@@ -90,9 +87,8 @@ object ForkV2OverrideStore {
 
     /**
      * [put] for many pairs at once (a mix file's import): each pair is written as [put] writes it, in
-     * order, with its own `savedAt` from [clock], the locked cap checked and the unlocked cap applied
-     * after each one, so the map comes out as [put] in a loop leaves it. Returns, per item, null when
-     * saved or [put]'s refusal sentence.
+     * order, with its own `savedAt` from [clock], so the map comes out as [put] in a loop leaves it.
+     * Returns, per item, null when saved or [put]'s refusal sentence.
      *
      * Why: an import of a 388-mix file called [put] per mix, and each [put] encodes and saves the whole
      * map and tells [changes] and ForkMixPicks, which rebuilds its view of every pair: quadratic work on
@@ -148,8 +144,8 @@ object ForkV2OverrideStore {
      * its override. The caller clears the old pref afterwards; returns how many pairs moved.
      *
      * The old picks carried no time, so they get `savedAt`s a millisecond apart, just before the
-     * oldest edit already saved (or now), in their saved order: the old list was oldest first, and
-     * so the cap evicts them in that order and before any edit made in the editor.
+     * oldest edit already saved (or now), in their saved order: the old list was oldest first (the
+     * map stays oldest saved first, as the editor lists it).
      */
     fun migrateLegacyPicks(saved: String?): Int {
         val picks = legacyPicks(saved)
@@ -170,7 +166,7 @@ object ForkV2OverrideStore {
             }
             // older than anything saved in the editor: first in the map, as they are oldest
             next.putAll(old)
-            capped(next)
+            next
         }
         if (moved > 0) persist()
         bump()
@@ -203,35 +199,17 @@ object ForkV2OverrideStore {
     }
 
     /**
-     * One write into [next] ([put], [reset], each item of [putAll]): the locked cap's refusal (and
-     * [next] untouched), or the pair moved to the end with `engine` and `savedAt` stamped and the
-     * unlocked cap applied, and null.
+     * One write into [next] ([put], [reset], each item of [putAll]): the pair moved to the end with
+     * `engine` and `savedAt` stamped, and null (no refusal: every override is kept, editor.md §1).
      */
     private fun step(next: LinkedHashMap<String, ForkV2MixOverride>, key: String, ov: ForkV2MixOverride?, now: Long): String? {
-        val was = next[key]
-        if (ov != null && ov.lock && was?.lock != true &&
-            next.values.count { it.lock } >= ForkV2MixOverride.MAX_LOCKED
-        ) {
-            return LOCK_CAP_REFUSAL
-        }
         next.remove(key)
         if (ov != null) {
             ov.engine = ENGINE
             ov.savedAt = now
             next[key] = ov
         }
-        capped(next)
         return null
-    }
-
-    /** [m] with the oldest-saved unlocked overrides past the cap dropped (insertion order breaks ties). */
-    private fun capped(m: LinkedHashMap<String, ForkV2MixOverride>): Map<String, ForkV2MixOverride> {
-        val loose = m.entries.filter { !it.value.lock }
-        val over = loose.size - ForkV2MixOverride.MAX_UNLOCKED
-        if (over <= 0) return m
-        loose.withIndex().sortedWith(compareBy({ it.value.value.savedAt }, { it.index }))
-            .take(over).forEach { m.remove(it.value.key) }
-        return m
     }
 
     /**

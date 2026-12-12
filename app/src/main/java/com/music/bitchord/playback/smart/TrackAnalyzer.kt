@@ -312,6 +312,10 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
             restoreOnce(trackId)
             return
         }
+        // fork: a saved analysis is read as soon as its song is wanted (the extension's c022497, 2026-12-08): for a song
+        // on an addon copy, [analysisUriFor] answers null until its YouTube match is found on the network, and the
+        // restore below waited for that, so a saved mix planned without its analysis. Reading the disk costs nothing.
+        restoreOnce(trackId)
         val analysisUri = analysisUriFor(trackId, uri) ?: return
 
         // Only the canonical YouTube rendition of this recording will do, not
@@ -1141,7 +1145,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         // fork: Beat This! over one 59 s span at each end, as the Morphe phone's analyser (ForkBeatSpans); was seamBeats(regions)
         val (headSpan, tailSpan) = ForkBeatSpans.spans(effectiveDuration)
         val headSide = forkApple?.headSide ?: forkBeatSpan(openSource, headSpan) // fork: Apple's beat track when its analysis is used (the model when Apple has none, 5.8)
-        val tailSide = forkApple?.tailSide ?: if (tailSpan == null) headSide else forkBeatSpan(openSource, tailSpan) // fork: Apple's
+        val tailSide = forkApple?.tailSide ?: if (tailSpan == null) headSide else forkBeatSpan(openSource, tailSpan) ?: ForkBeatSpans.before(tailSpan)?.let { forkBeatSpan(openSource, it) } // fork: Apple's; a beatless end reads the 59 s before it (ForkBeatSpans.before)
         if (stopped) return WholeTrack(null)
         val headGrid = headSide?.toGrid()
         val tailGrid = tailSide?.toGrid()

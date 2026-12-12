@@ -2,6 +2,7 @@ package com.music.bitchord.playback.smart.automixv2
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -49,10 +50,11 @@ class ForkV2SpotifyMixTest {
         // seconds-only windows (editor.md §6): A out at 218.142 s, B in at 0
         assertEquals("""{"out":{"sec":218.142},"in":{"sec":0}}""", window(ov))
         assertEquals("overlap", ov.volume)
-        // eq knob 0.5 → 0 dB, 0 → -18 dB, in beats over the 16 beats
+        // eq knob 0.5 → 0 dB, 0 → the band out (-54 dB), on the measured mapping (editor.md §3 "The bass band", the
+        // extension's 9834354): a slope in 8 steps, as the knob moves in a line, not a line in dB
         val eq = ov.drawing("eq")!!
         assertEquals("beat", eq.unit)
-        assertEquals("[[8,0],[16,-18]]", ForkV2Json.write(eq.points("bassDb", true).takeLast(2).map { listOf(it[0], it[1]) }))
+        assertEquals("[[15,-27.093],[16,-54]]", ForkV2Json.write(eq.points("bassDb", true).takeLast(2).map { listOf(it[0], it[1]) }))
         // B's deck keeps the center bass swap's own shape
         assertTrue(eq.points("bassDb", false).isNotEmpty())
         assertEquals(listOf(3), r.skipped.map { it.n })
@@ -67,11 +69,15 @@ class ForkV2SpotifyMixTest {
         val r2 = ForkV2MixFile.read(export(3, mix3(to = s1)))
         val o2 = r2.mixes[0].override
         assertEquals("off", o2.beatMatch)
-        assertEquals("cutInFadeOut", o2.volume)
-        // Start bass swap and Low pass filter in: shapes of their own now
-        assertEquals("startBassSwap", o2.eq)
-        assertEquals("lpIn", o2.effect)
+        // no bars: the named lanes (Cut in fade out, Start bass swap, Low pass filter in) drawn in seconds over the mix's own
+        // 8 s, so a longer window still ends the mix where Spotify's does (spotify-mixes.md rule 4, the extension's bb4181b)
+        for (lane in listOf("volume", "eq", "effect")) assertNotNull(o2.drawing(lane), "$lane is drawn, not only named")
+        assertEquals("sec", o2.drawing("volume")!!.unit)
         assertEquals("[[0,400],[8,20000]]", ForkV2Json.write(ForkV2MixOverride.presetCurves(o2, 8.0, Double.NaN)!!.`in`["lowpassHz"]!!.map { listOf(it[0], it[1]) }))
+        // played over a 12 s window, A is out and B in at the mix's 8 s
+        val c12 = ForkV2MixOverride.presetCurves(o2, 12.0, Double.NaN)!!
+        assertEquals(0.0, ForkV2EditorGeometry.curveAt(c12.out["gain"]!!, 8.0, false, 0.0), 1e-9)
+        assertEquals(1.0, ForkV2EditorGeometry.curveAt(c12.`in`["gain"]!!, 8.0, false, 0.0), 1e-9)
         // Effects style 2 (Reverb cut end) is named: the shape, nothing left out
         assertEquals("reverbCutEnd", o2.fx)
         assertFalse("not carried" in r2.notes.joinToString(" | "), r2.notes.joinToString(" | "))
@@ -121,9 +127,9 @@ class ForkV2SpotifyMixTest {
         val r = ForkV2MixFile.read(export(3, bad))
         assertNull(r.refused)
         assertEquals(1, r.mixes.size)
-        // only the good segment is drawn: 0.5 → 0, i.e. 0 dB at beat 8 down to -18 dB at beat 16
+        // only the good segment is drawn: 0.5 → 0, i.e. 0 dB at beat 8 down to the band out at beat 16, in 8 steps
         val eq = r.mixes[0].override.drawing("eq")!!
-        assertEquals("[[8,0],[16,-18]]", ForkV2Json.write(eq.points("bassDb", true).map { listOf(it[0], it[1]) }))
+        assertEquals("[[8,0],[9,-1.74],[10,-3.748],[11,-6.124],[12,-9.031],[13,-12.779],[14,-18.062],[15,-27.093],[16,-54]]", ForkV2Json.write(eq.points("bassDb", true).map { listOf(it[0], it[1]) }))
     }
 
     /** A point or segment bound that isn't a number skips its segment; it was drawn at 0 (NaN through r3). */
@@ -135,7 +141,7 @@ class ForkV2SpotifyMixTest {
         val r = ForkV2MixFile.read(export(3, bad))
         assertNull(r.refused)
         val eq = r.mixes[0].override.drawing("eq")!!
-        assertEquals("[[8,0],[16,-18]]", ForkV2Json.write(eq.points("bassDb", true).map { listOf(it[0], it[1]) }))
+        assertEquals("[[8,0],[9,-1.74],[10,-3.748],[11,-6.124],[12,-9.031],[13,-12.779],[14,-18.062],[15,-27.093],[16,-54]]", ForkV2Json.write(eq.points("bassDb", true).map { listOf(it[0], it[1]) }))
     }
 
     /** No durationMs at all is no straight cut: skipped, "its timing is not valid" (rule 7). */

@@ -40,14 +40,18 @@ object ForkV2DrawEditor {
 
     fun norm(key: String, v: Double): Double = when (key) {
         "gain", "noise", "echoSend", "reverbSend", "delaySend" -> v // (editor.md §12 rule 6: 0 at the bottom, 1 at the top)
-        "bassDb", "midDb", "highDb" -> 1 + v / 18
+        // (the bass on Spotify's EQ low knob, editor.md §3 "The bass band" and the overview's EQ heights: the band out at the
+        // bottom, flat in the middle, +6 dB at the top; the extension's 9834354, Morph's DrawEdit)
+        "bassDb" -> ForkV2MixOverride.yOfBassDb(v)
+        "midDb", "highDb" -> 1 + v / 18
         "lowpassHz" -> ln(v / 20) / LOG1K
         else -> 1 - ln(v / 20) / LOG1K
     }
 
     fun value(key: String, n: Double): Double = when (key) {
         "gain", "noise", "echoSend", "reverbSend", "delaySend" -> n
-        "bassDb", "midDb", "highDb" -> 18 * n - 18
+        "bassDb" -> ForkV2MixOverride.bassDbOfY(n)
+        "midDb", "highDb" -> 18 * n - 18
         "lowpassHz" -> 20 * 1000.0.pow(n)
         else -> 20 * 1000.0.pow(1 - n)
     }

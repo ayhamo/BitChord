@@ -86,6 +86,20 @@ class ForkV2Mix {
 
         fun empty(): Boolean = pts.isEmpty()
 
+        /**
+         * Closes the lane to 0 over the [sec] before [end], from whatever it holds there (editor.md §6 "Where A ends":
+         * crossfade.js closeOut, the extension's bfa8ca2). Points after `end − sec` go; the value there is held and
+         * ramped to 0 by [end]. Before, a preset's fader still up at the window's end jumped to 0 in one step there.
+         */
+        internal fun closeOut(end: Double, sec: Double): Lane {
+            val from = end - sec
+            val v = at(from)
+            pts.removeAll { it[0] > from }
+            set(v, from)
+            lin(0.0, end)
+            return this
+        }
+
         /** Whether it ever leaves its rest value. */
         fun moves(): Boolean = pts.any { it[1] != rest }
 
@@ -139,6 +153,13 @@ class ForkV2Mix {
         val reverbSend = Lane(0.0)
         val delaySend = Lane(0.0)
 
+        /**
+         * [lowDb] is the bass band (editor.md §3 "The bass band": a preset's or drawing's bassDb, [ForkV2Curves.bassBand]),
+         * to be played on the 250 Hz low shelf and the two peaks after it, each control step's dB looked up in
+         * [ForkV2MixOverride.bassStages]; false: Auto's own swap or the loop mix's, the shelf alone. As Morph's Mix.Deck.
+         */
+        var bassBand = false
+
         /** Song seconds of decoded audio the deck needs. */
         var needFrom = 0.0
         var needTo = 0.0
@@ -189,6 +210,9 @@ class ForkV2Mix {
     companion object {
         /** The old song moves to our deck this long before its blend (its speed-up included). */
         const val HAND_LEAD = 4.0
+
+        /** A preset's outgoing fader closes this fast at the window's end (editor.md §6 "Where A ends": within 10 ms). */
+        internal const val CLOSE_SEC = 0.01
 
         /** The incoming deck's glide back to x1.0 after a blend: this much speed every [GLIDE_STEP_SEC]. */
         internal const val GLIDE_STEP = 0.0025
@@ -492,7 +516,9 @@ class ForkV2Mix {
                 ik.add(doubleArrayOf(it + 0.5, ip + 0.5 * rate))
                 it += 0.5
             } else {
-                val steps = ceil(kotlin.math.abs(rate - to) / GLIDE_STEP).toInt()
+                // (1% a second; Sync's plan says its own, Spotify's 0.5%: editor.md §4, plan glideBackPerSec; Morph 82738c5)
+                val step = if (p.glideBackPerSec > 0) p.glideBackPerSec * GLIDE_STEP_SEC else GLIDE_STEP
+                val steps = ceil(kotlin.math.abs(rate - to) / step).toInt()
                 var r = rate
                 for (i in 1..steps) {
                     it += GLIDE_STEP_SEC
@@ -580,12 +606,20 @@ class ForkV2Mix {
             val P = if (c.durationSec > 0) c.durationSec else m.D
             m.out.gain.set(0.0, -H).lin(1.0, 0.0).set(1.0, m.t0)
             play(m.out.gain, c.out["gain"], m.t0, P, m.D, false, if (trim) { x -> 1 + (go - 1) * x * x * (3 - 2 * x) } else null)
-            m.out.gain.set(0.0, m.t0 + m.D)
+            // Where A ends (editor.md §6 [all], ruled 2026-12-09, the extension's bfa8ca2): A is heard up to the window's
+            // end and not after it, whatever its volume curve holds there: a fader still up closes within 10 ms, as
+            // Spotify cuts it (its Love Me Like You Do -> Closer keeps A full to the end). Here the 10 ms are the window's
+            // last, as the decks hand A over at its end (the PC drops A there, the phone's deck stops); the step to 0
+            // there clicked. Effect returns ring on (§12 rule 3).
+            m.out.gain.closeOut(m.t0 + m.D, CLOSE_SEC)
             m.`in`.gain.set(0.0, 0.0)
             play(m.`in`.gain, c.`in`["gain"], m.t0, P, m.D, false, if (trim) { x -> gi + (1 - gi) * x * x * (3 - 2 * x) } else null)
             m.`in`.gain.set(1.0, m.t0 + m.D)
+            // the bass band (editor.md §3): played by the engine on the shelf and its two peaks (Morph 82738c5)
             play(m.out.lowDb, c.out["bassDb"], m.t0, P, m.D, false, null)
             play(m.`in`.lowDb, c.`in`["bassDb"], m.t0, P, m.D, false, null)
+            m.out.bassBand = c.bassBand && !m.out.lowDb.empty()
+            m.`in`.bassBand = c.bassBand && !m.`in`.lowDb.empty()
             play(m.out.highDb, c.out["highDb"], m.t0, P, m.D, false, null)
             play(m.`in`.highDb, c.`in`["highDb"], m.t0, P, m.D, false, null)
             play(m.out.hpHz, c.out["highpassHz"], m.t0, P, m.D, true, null)

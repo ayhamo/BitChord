@@ -717,12 +717,12 @@ private class PreviewPlan(val atSec: Double?, val can: Boolean)
 private fun previewPlan(m: EditorModel): PreviewPlan {
     val previewAt = when {
         m.planned == null -> null
-        m.playsLoop -> m.loop?.loopStartSec?.minus(ForkMixPicks.PREVIEW_LOOP_LEAD_SEC)
+        m.playsLoop -> m.loop?.loopStartSec?.minus(ForkMixPicks.previewLoopLeadSec)
         else -> m.planned.previewAtSec
     }
     val leftSec = when {
         m.planned == null || previewAt == null -> null
-        m.playsLoop -> previewAt + ForkMixPicks.PREVIEW_LOOP_LEAD_SEC - m.planned.positionSec
+        m.playsLoop -> previewAt + ForkMixPicks.previewLoopLeadSec - m.planned.positionSec
         else -> previewAt + ForkMixPicks.PREVIEW_BLEND_LEAD_SEC - m.planned.positionSec
     }
     val can = m.editable && !m.mixing && previewAt != null && previewAt > 0 && leftSec != null &&
@@ -1270,7 +1270,8 @@ private fun DrawScope.drawEditorDecks(
                     }
                     drawPath(p, color, style = Stroke(lineWidth))
                 }
-                lane(side["bassDb"], EqColor, false, G::dbHeight)
+                val band = curves?.bassBand == true // a preset's or drawing's bass: the band on Spotify's knob (editor.md §3)
+                lane(side["bassDb"], EqColor, false) { G.bassHeight(it, band) }
                 lane(side["highDb"], EqColor.copy(alpha = 0.67f), false, G::dbHeight)
                 lane(side["midDb"], EqColor.copy(alpha = 0.47f), false, G::dbHeight)
                 lane(side["lowpassHz"], EffectColor, true, G::lowpassHeight)

@@ -31,7 +31,9 @@ class ForkV2EditorGeometryTest {
         val l = G.windowLimits(blend(8, 0.5, ramp = 2.0), a, b, 60.0)
         // 8 bars of 0.5 s beats: 16 s on both sides
         assertEquals(62.0, l.outLo, 1e-9) // the earliest plus the tempo ramp
-        assertEquals(200.0 - 0.3 - 16.0, l.outHi, 1e-9)
+        // A still plays a bar (2 s) of the window by 0.3 s before its end; the rest may run past it (editor.md §6,
+        // ruled 2026-12-08 [all], the extension's 8270292; Morph's WindowLimitsTest)
+        assertEquals(200.0 - 0.3 - 2.0, l.outHi, 1e-9)
         assertEquals(0.0, l.inLo, 0.0)
         assertEquals(180.0 - 0.3 - 16.0, l.inHi, 1e-9)
     }
@@ -42,7 +44,7 @@ class ForkV2EditorGeometryTest {
         val a = song("a", 120.0, 200.0, 0.9)
         a.contentEndSec = 190.0
         val l = G.windowLimits(blend(4, 0.5), a, song("b", 120.0, 180.0, 0.9), 10.0)
-        assertEquals(200.0 - 0.3 - 8.0, l.outHi, 1e-9)
+        assertEquals(200.0 - 0.3 - 2.0, l.outHi, 1e-9)
     }
 
     @Test
@@ -52,7 +54,13 @@ class ForkV2EditorGeometryTest {
         f.durationSec = 12.0
         val l = G.windowLimits(f, song("a", 120.0, 200.0, 0.9), song("b", 120.0, 100.0, 0.9), 20.0)
         assertEquals(20.0, l.outLo, 0.0)
-        assertEquals(200.0 - 0.3 - 12.0, l.outHi, 1e-9)
+        assertEquals(200.0 - 0.3 - 2.0, l.outHi, 1e-9) // no tempo: 2 s of it
+        f.barSec = 1.5
+        assertEquals(200.0 - 0.3 - 1.5, G.windowLimits(f, song("a", 120.0, 200.0, 0.9), null, 20.0).outHi, 1e-9) // a bar of its tempo
+        f.durationSec = 1.0
+        assertEquals(200.0 - 0.3 - 1.0, G.windowLimits(f, song("a", 120.0, 200.0, 0.9), null, 20.0).outHi, 1e-9) // never more than the window
+        f.durationSec = 12.0
+        f.barSec = 0.0
         assertEquals(100.0 - 0.3 - 12.0, l.inHi, 1e-9)
         val g = blend(4, 0.5)
         val gl = ForkV2Planner.Glide(0.95, 16, 0.5)
@@ -63,7 +71,8 @@ class ForkV2EditorGeometryTest {
 
     @Test
     fun limitsNeverCrossAndNothingKnownIsZero() {
-        val l = G.windowLimits(blend(32, 0.5), song("a", 120.0, 40.0, 0.9), null, 30.0)
+        // the earliest past where A can still play a bar of the window: held at the earliest, not inverted
+        val l = G.windowLimits(blend(32, 0.5), song("a", 120.0, 40.0, 0.9), null, 39.0)
         assertEquals(l.outLo, l.outHi, 0.0)
         assertEquals(0.0, l.inHi, 0.0)
     }

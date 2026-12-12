@@ -304,6 +304,17 @@ object ForkV2Automix {
         memo?.takeIf { it.key == memoKey && it.second == second }?.let { m ->
             return m.plan.copy(shouldStart = pos >= m.plan.transitionStart, reason = tag(m.plan.forkV2!!, pos >= m.plan.transitionStart))
         }
+        // A saved mix planned before its songs were analysed (editor.md §6 "A song not analysed yet", the extension's
+        // 8556df1): planned again with beat match once both are, up to 10 s before its mix-out
+        // ([ForkV2Planner.replanUnanalysed]); later than that the mix as planned plays, so the decks aren't re-cued
+        // under it. The memo's key changes as the analyses land, which would plan it again at any time.
+        memo?.takeIf { m ->
+            val held = m.plan.forkV2?.plan
+            held != null && held.unanalysed && from != null && to != null && m.key.startsWith("$key|") && m.key.endsWith("|$ovKey") &&
+                !ForkV2Planner.replanUnanalysed(held, true, pos)
+        }?.let { m ->
+            return m.plan.copy(shouldStart = pos >= m.plan.transitionStart, reason = tag(m.plan.forkV2!!, pos >= m.plan.transitionStart))
+        }
         val transition = planBlend(bars, curId, nextId, from, to, length, pos, ov)
         val plan = toTransitionPlan(transition, pos)
         memo = Memo(memoKey, second, plan)

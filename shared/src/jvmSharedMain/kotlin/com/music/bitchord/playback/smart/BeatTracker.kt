@@ -328,7 +328,7 @@ class BeatTracker(
             val kept = gaps.filter { abs(it - rough) <= rough * 0.2 }
             val interval = median(if (kept.size >= 4) kept else gaps)
             if (interval <= 0) return 0.0
-            val bpm = 60 / interval
+            val bpm = com.music.bitchord.playback.smart.automixv2.ForkV2BeatGrid.halvedTempo(60 / interval) // fork: double time halved, not thrown away (analysis-cases.md "A beat window kept" rule 1)
             return if (bpm in MIN_TEMPO..MAX_TEMPO) bpm else 0.0
         }
 

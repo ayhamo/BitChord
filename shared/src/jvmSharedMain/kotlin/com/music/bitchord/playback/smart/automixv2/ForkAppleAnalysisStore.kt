@@ -46,7 +46,21 @@ object ForkAppleAnalysisStore {
     const val DIR_NAME = "automix_apple"
 
     /** Rule 6: raised with any change to rules 3-5 ([ForkAppleAnalysis.VERSION_SUFFIX]'s number). */
-    const val VERSION = "apple2"
+    const val VERSION = "apple3"
+
+    /**
+     * Rule 6 (2026-12-09, the extension's 50c28fc): an overlay made under `apple2` that rule 5.1's 0.6 floor changes
+     * nothing in (its grid and tail grid both 0.6 or more, or no tail grid) is kept, not redone.
+     */
+    private const val APPLE2 = "apple2"
+
+    internal fun keptApple2(m: Map<*, *>): Boolean {
+        if (m["version"] != APPLE2) return false
+        fun conf(o: Any?) = ((o as? Map<*, *>)?.get("gridConfidence") as? Number)?.toDouble()
+        val g = conf(m["grid"]) ?: return false
+        val t = m["tailGrid"]
+        return g >= ForkAppleAnalysis.HEAD_GRID_WEAK && (t == null || (conf(t) ?: 0.0) >= ForkAppleAnalysis.HEAD_GRID_WEAK)
+    }
 
     /**
      * Rule 6 with 5.8 (2026-11-28): a song whose saved analysis Apple's analysis made under an older [VERSION]
@@ -58,7 +72,7 @@ object ForkAppleAnalysisStore {
         if (id.isBlank()) return false
         return staleIds.computeIfAbsent(id) {
             val f = File(d, "${safe(id)}.json")
-            f.isFile && runCatching { (ForkV2Json.parse(f.readText()) as Map<*, *>)["version"] != VERSION }.getOrDefault(true)
+            f.isFile && runCatching { (ForkV2Json.parse(f.readText()) as Map<*, *>).let { it["version"] != VERSION && !keptApple2(it) } }.getOrDefault(true)
         }
     }
 
@@ -383,7 +397,7 @@ object ForkAppleAnalysisStore {
         val f = dir?.let { File(it, "${safe(id)}.json") }?.takeIf { it.isFile } ?: return null
         return runCatching {
             val m = ForkV2Json.parse(f.readText()) as Map<String, Any?>
-            if (m["version"] != VERSION) return null
+            if (m["version"] != VERSION && !keptApple2(m)) return null
             fun d(o: Any?) = (o as? Number)?.toDouble() ?: Double.NaN
             fun arr(o: Any?) = (o as? List<Any?>).orEmpty().map { d(it) }.toDoubleArray()
             fun g(o: Any?) = (o as? Map<String, Any?>)?.let {
@@ -395,7 +409,7 @@ object ForkAppleAnalysisStore {
             val k = m["key"] as? Map<String, Any?>
             val src = m["appleAnalysis"] as? Map<String, Any?>
             ForkAppleAnalysis.Mapped(
-                grid = g(m["grid"]) ?: return null,
+                grid = g(m["grid"]), // (null: Apple's grid under rule 5.1's floor, ours stands)
                 tailGrid = g(m["tailGrid"]),
                 headBeats = b(m["headBeats"]),
                 tailBeats = b(m["tailBeats"]),

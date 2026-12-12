@@ -799,7 +799,8 @@ internal class ForkDesktopLoopMix(private val scope: CoroutineScope) {
         val id = song.videoId
         if (lyricsAskedAt.putIfAbsent(id, System.currentTimeMillis()) != null) return
         scope.launch {
-            val lines = runCatching { DesktopLyricsClient.lookup(song, (durationSec * 1000).roundToLong()).getOrNull()?.lines }.getOrNull()
+            // a music video: its vocal mask, not the song's lyric times, which rarely fit its audio (the extension's versions.md)
+            val lines = if (song.isVideoOrigin) null else runCatching { DesktopLyricsClient.lookup(song, (durationSec * 1000).roundToLong()).getOrNull()?.lines }.getOrNull()
             // Automix v2 reads the same lines under its own rule (versions.md "Where a song is sung"), before the
             // loop mix's spans land, so a plan that sees those sees these
             com.music.bitchord.playback.smart.automixv2.ForkV2SungLyrics.remember(id, lines)

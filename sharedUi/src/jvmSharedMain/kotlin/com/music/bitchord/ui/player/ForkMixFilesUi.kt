@@ -116,7 +116,7 @@ object ForkMixFiles {
 
     fun importMixes() {
         val pick = open ?: return
-        // A file of up to 2 MB is parsed off the UI thread (audit 2026-11-26 3a #5); what it changes is applied on it.
+        // A file of up to 5 MB is parsed off the UI thread (audit 2026-11-26 3a #5); what it changes is applied on it.
         pick({ text -> scope.launch { imported(withContext(Dispatchers.Default) { ForkV2MixFile.read(text) }) } }, { why -> status = "Not imported: $why." })
     }
 

@@ -54,7 +54,18 @@ object ForkAppleAnalysis {
     val VOCAL_LEVEL = mapOf("none" to 0.0, "very-low" to 0.05, "low" to 0.3, "medium" to 0.4, "high" to 0.7, "very-high" to 0.9)
 
     /** Rule 5.6's analysis-version suffix (rule 6): a change to rule 3, 4 or 5 raises it. */
-    const val VERSION_SUFFIX = "+apple2" // +apple2 (2026-11-28): rule 5.8, a field Apple doesn't give keeps ours
+    // +apple2 (2026-11-28): rule 5.8, a field Apple doesn't give keeps ours. +apple3 (2026-12-09, the extension's
+    // 50c28fc): rule 5.1's 0.6 floor, a weak grid is the first 59 s' or none; an +apple2 one whose grids are both
+    // 0.6 or more is kept (ForkAppleAnalysisStore.keptApple2).
+    const val VERSION_SUFFIX = "+apple3"
+
+    /**
+     * Rule 5.1 (2026-12-09, the extension's 50c28fc): a grid under this gives way to the same fit over the first
+     * 59 s, and under it that too is none (the beat model gives it); a tail grid under it is none. A song whose
+     * tempo moves (I Like To Move It: 127.4 BPM at the start, 130 at the end) fits no one grid (0.14), so the next
+     * song came in on it without beat match.
+     */
+    const val HEAD_GRID_WEAK = 0.6
 
     /**
      * Lays a song's Apple-made fields (rule 5.1 grid, 5.2 beat tracks, 5.4 key, 5.5 vocals) over its
@@ -435,7 +446,8 @@ object ForkAppleAnalysis {
 
     /** Rule 5's fields; [key] null when Apple gave no usable `key.main`. */
     class Mapped(
-        val grid: ForkV2Analysis.LocalGrid,
+        /** Null: Apple's grid is under [HEAD_GRID_WEAK] over the whole song and its first 59 s (rule 5.1): ours stands. */
+        val grid: ForkV2Analysis.LocalGrid?,
         val tailGrid: ForkV2Analysis.LocalGrid?,
         val headBeats: ForkV2Analysis.BeatSide?,
         val tailBeats: ForkV2Analysis.BeatSide?,
@@ -451,10 +463,13 @@ object ForkAppleAnalysis {
          * together. Before, a missing key or tail grid cleared ours.
          */
         fun applyTo(a: ForkV2Analysis) {
-            a.bpm = grid.bpm
-            a.beatIntervalSec = grid.beatIntervalSec
-            a.firstDownbeatSec = grid.firstDownbeatSec
-            a.gridConfidence = grid.gridConfidence
+            // (rule 5.1: no grid of Apple's at 0.6 or more, the whole-song grid is ours, as the extension's merge)
+            if (grid != null) {
+                a.bpm = grid.bpm
+                a.beatIntervalSec = grid.beatIntervalSec
+                a.firstDownbeatSec = grid.firstDownbeatSec
+                a.gridConfidence = grid.gridConfidence
+            }
             if (tailGrid != null) {
                 a.tailGrid = tailGrid
                 a.tailGridKnown = true
@@ -487,14 +502,21 @@ object ForkAppleAnalysis {
     fun toAnalysis(a: Attrs, offsetSec: Double, durationSec: Double, vocalWindows: List<Window> = emptyList()): Mapped? {
         val beats = beatsOf(a).map { it + offsetSec }.filter { it >= 0 && it <= durationSec }.toDoubleArray()
         val bars = barsOf(a).map { it + offsetSec }.toDoubleArray()
-        val grid = fitGrid(beats, bars) ?: return null
+        val whole = fitGrid(beats, bars) ?: return null
+        // Rule 5.1's floor: a weak whole-song grid gives way to the first 59 s' (the grid the next song comes in
+        // on, the beat model's head window); under the floor that too, no grid and no head beats (the model's)
+        val headTo = min(durationSec, BEAT_WINDOW_SEC)
+        val head = if (whole.gridConfidence < HEAD_GRID_WEAK) fitGrid(beats.filter { it <= headTo }.toDoubleArray(), bars.filter { it <= headTo }.toDoubleArray()) else null
+        val grid = if (head != null && head.gridConfidence >= HEAD_GRID_WEAK) head else whole
+        val weak = grid.gridConfidence < HEAD_GRID_WEAK
         val tailFrom = max(0.0, durationSec - BEAT_WINDOW_SEC)
         val tail = fitGrid(beats.filter { it >= tailFrom }.toDoubleArray(), bars.filter { it >= tailFrom }.toDoubleArray())
+            ?.takeIf { it.gridConfidence >= HEAD_GRID_WEAK }
         return Mapped(
-            grid = grid,
+            grid = if (weak) null else grid,
             tailGrid = tail,
-            headBeats = track(beats, bars, 0.0, min(durationSec, BEAT_WINDOW_SEC)),
-            tailBeats = if (durationSec > BEAT_WINDOW_SEC) track(beats, bars, tailFrom, durationSec) else null,
+            headBeats = if (weak) null else track(beats, bars, 0.0, headTo),
+            tailBeats = if (durationSec > BEAT_WINDOW_SEC && tail != null) track(beats, bars, tailFrom, durationSec) else null,
             key = keyOf(a),
             vocals = if (a.vocalActivity == null) null else vocalsOf(a, offsetSec, vocalWindows), // (none: ours, rule 5.8)
         )

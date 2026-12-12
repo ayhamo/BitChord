@@ -67,8 +67,9 @@ internal object ForkV2Ride {
         // The cuts are the shelf's 12 dB sections, as the extension's; the 24 dB transition filters stay open.
         tracks.incoming(TransitionFilterProcessor.OPEN_HZ, TransitionFilterProcessor.OFF_HZ)
         tracks.outgoing(TransitionFilterProcessor.OPEN_HZ, TransitionFilterProcessor.OFF_HZ)
-        tracks.forkShelves(true, frame.inLowDb, frame.inHighDb, frame.inLowPassHz, frame.inHighPassHz)
-        tracks.forkShelves(false, frame.outLowDb, frame.outHighDb, frame.outLowPassHz, frame.outHighPassHz)
+        // (a preset's or drawing's bass is the bass band, -54..+6 dB on the shelf and its two peaks; Auto's swap the shelf alone)
+        tracks.forkShelves(true, frame.inLowDb, frame.inHighDb, frame.inLowPassHz, frame.inHighPassHz, frame.inBassBand)
+        tracks.forkShelves(false, frame.outLowDb, frame.outHighDb, frame.outLowPassHz, frame.outHighPassHz, frame.outBassBand)
         val fx = t.effects
         val times = t.fxTime
         tracks.forkEcho(true) { s ->

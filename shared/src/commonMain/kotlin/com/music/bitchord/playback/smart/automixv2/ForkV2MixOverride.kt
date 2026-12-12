@@ -6,6 +6,7 @@ import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.round
 import kotlin.math.sin
 
@@ -103,7 +104,7 @@ class ForkV2MixOverride {
 
     /**
      * A window position on a song's grid (override.schema.json $defs.position). [bar] null: a position in seconds only, as a mix
-     * file from another app gives it, played at the song's nearest beat to [sec] (editor.md §6 "Seconds only"); it has no beat.
+     * file from another app gives it, played at [sec] as saved (editor.md §6 "Seconds only", ruled 2026-12-11); it has no beat.
      * [delaySec] (window.in only; mix-file.md rule 2 [all], B's late entry): B stays silent and unstarted that long after the
      * mix starts, then starts at [sec]; the curves still run from the mix start. 0: B starts with the mix.
      */
@@ -185,14 +186,16 @@ class ForkV2MixOverride {
             }
             m["lanes"] = l
         }
+        // (bars, window, then beatMatch: automix.js mixOverride's order, so a file round-trips to the extension's very text;
+        // the spec's Y Que Fue? -> I Like To Move It has both since its 50c28fc)
         if (bars > 0) m["bars"] = bars
-        if (beatMatch != null) m["beatMatch"] = beatMatch
         if (out != null || `in` != null) {
             val w = LinkedHashMap<String, Any?>()
             out?.let { w["out"] = positionJson(it) }
             `in`?.let { w["in"] = positionJson(it) }
             m["window"] = w
         }
+        if (beatMatch != null) m["beatMatch"] = beatMatch
         if (hasSpeed()) {
             val s = LinkedHashMap<String, Any?>()
             if (speedOut != 1.0) s["out"] = speedOut
@@ -282,14 +285,99 @@ class ForkV2MixOverride {
         /** A drawn lane's name (editor.md §10; the overview's dropdown item "Draw…"). Never saved as a name. */
         const val DRAW = "draw"
 
-        /** Unlocked overrides kept (oldest saved first out); locked ones have a cap of their own. */
-        const val MAX_UNLOCKED = 500
-        const val MAX_LOCKED = 500
+        // (No cap on saved overrides since 2026-12-11, editor.md §1 [all]: every override is kept, locked or not. Until then
+        // MAX_UNLOCKED 500, oldest saved first out, and MAX_LOCKED 500, a lock past it refused; the extension's f90b683,
+        // Morph 8801874. The mix file's cap went with them, mix-file.md rule 1.)
 
         internal const val CUT_DB = ForkV2Planner.BASS_CUT_DB
         internal const val LP_CLOSED = 400.0
         internal const val HP_CLOSED = 1000.0
         internal const val CUT_RAMP_SEC = 0.008
+
+        // -----------------------------------------------------------------------------------------
+        // the bass band (editor.md §3 "The bass band"; the extension's 9834354 and bb7cefe, Morph 82738c5)
+
+        /**
+         * The bass band out: Spotify's EQ low at y = 0 (measured 2026-12-08 on Spotify's own playback of its DJ club
+         * Mixes, 88 pairs: its low is an isolator, the band under 300 Hz of a 4th-order Linkwitz-Riley split taken out
+         * entirely, −45 dB at 85 Hz). Every preset's bass swap goes here, where it went to [CUT_DB] (a 250 Hz shelf at
+         * −18 dB) before, which left the bass audible under the other song.
+         */
+        const val BASS_KILL_DB = -54.0
+
+        /** The knob at the top, y = 1: the band at twice its gain, +6.02 dB (Spotify's EQ low boosts too). */
+        val BASS_BOOST_DB = 20 * kotlin.math.log10(2.0)
+
+        /** The band's other two filters, after the 250 Hz low shelf: peaking 309 Hz Q 0.585, peaking 1475 Hz Q 0.85. */
+        const val BASS_PEAK_HZ = 309.0
+        const val BASS_PEAK_Q = 0.585
+        const val BASS_DIP_HZ = 1475.0
+        const val BASS_DIP_Q = 0.85
+
+        /**
+         * bassDb to the three filters' gains {bassDb, shelf, peak 309, peak 1475}, fitted to the 4th-order
+         * Linkwitz-Riley split at 300 Hz over 30 Hz-16 kHz (0.33 dB rms; the kill reads −50 at 50 Hz, −40.7 at 85,
+         * flat within 0.6 dB above 800 Hz). A shelf and one peak alone left the mids +1.6 dB at 2 kHz, hence the
+         * third. All 0 at 0 dB, so at rest the samples pass unchanged. The spec's table, editor.md §3.
+         */
+        private val BASS_STAGES = arrayOf(
+            doubleArrayOf(-54.0, -56.06, 20.94, -2.13), doubleArrayOf(-48.0, -49.87, 16.77, -1.94), doubleArrayOf(-42.0, -43.56, 12.79, -1.65),
+            doubleArrayOf(-36.0, -37.2, 9.13, -1.3), doubleArrayOf(-30.0, -30.85, 5.92, -0.91), doubleArrayOf(-24.0, -24.53, 3.26, -0.53),
+            doubleArrayOf(-18.0, -18.28, 1.26, -0.2), doubleArrayOf(-15.0, -15.17, 0.54, -0.08), doubleArrayOf(-12.0, -12.09, 0.01, 0.02),
+            doubleArrayOf(-9.0, -9.03, -0.31, 0.08), doubleArrayOf(-6.0, -5.99, -0.42, 0.09), doubleArrayOf(-3.0, -2.98, -0.31, 0.07),
+            doubleArrayOf(-1.5, -1.49, -0.18, 0.04), doubleArrayOf(0.0, 0.0, 0.0, 0.0), doubleArrayOf(1.5, 1.48, 0.24, -0.05),
+            doubleArrayOf(3.0, 2.96, 0.52, -0.11), doubleArrayOf(4.5, 4.43, 0.86, -0.17), doubleArrayOf(6.02, 5.91, 1.25, -0.25),
+        )
+
+        /**
+         * The EQ low knob y (0..1) as the band's level in dB (automix.js bassDbOfY): [BASS_KILL_DB] at 0;
+         * 30·log10(y / 0.5) below 0.5 (gain (y / 0.5)^1.5); 0 at 0.5; 20·log10(y / 0.5) above, up to [BASS_BOOST_DB].
+         * Measured on Spotify's playback: flat steps 0.0 ± 0.3 dB, the cut side within 2 dB of the curve.
+         */
+        fun bassDbOfY(y: Double): Double {
+            if (!(y > 0)) return BASS_KILL_DB
+            return if (y >= 0.5) min(BASS_BOOST_DB, 20 * kotlin.math.log10(y / 0.5)) else max(BASS_KILL_DB, 30 * kotlin.math.log10(y / 0.5))
+        }
+
+        /** [bassDbOfY]'s inverse: the knob y for a level (0 at the kill, 0.5 flat, 1 at the boost). */
+        fun yOfBassDb(v: Double): Double =
+            if (v <= BASS_KILL_DB) 0.0 else if (v >= 0) min(1.0, 0.5 * 10.0.pow(v / 20)) else 0.5 * 10.0.pow(v / 30)
+
+        /**
+         * A bassDb as the three filters' gains in dB {shelf 250 Hz, peak 309 Hz, peak 1475 Hz}, interpolated in the
+         * fitted table (automix.js bassStages). Only for a preset's or a drawing's bass ([ForkV2Curves.bassBand]); Auto's
+         * own swap stays on the shelf alone. "A ramp is cut at each depth of the table it crosses" (editor.md §3): an
+         * engine that looks each control step's dB up here (Morph's Engine.shape, every 128 frames) follows the fit
+         * without cutting anything itself.
+         */
+        fun bassStages(v: Double): DoubleArray {
+            val t = BASS_STAGES
+            val x = if (v.isNaN()) 0.0 else max(t[0][0], min(t[t.size - 1][0], v))
+            if (x == 0.0) return doubleArrayOf(0.0, 0.0, 0.0)
+            var i = 1
+            while (i < t.size - 1 && t[i][0] < x) i++
+            val a = t[i - 1]
+            val b = t[i]
+            val u = (x - a[0]) / (b[0] - a[0])
+            return doubleArrayOf(a[1] + u * (b[1] - a[1]), a[2] + u * (b[2] - a[2]), a[3] + u * (b[3] - a[3]))
+        }
+
+        /**
+         * The EQ low knob moved in a straight line from y0 to y1 over the window's fractions x0..x1: 17 points through
+         * [bassDbOfY]. As Spotify's does (measured 2026-12-11 on 19 recorded swaps: its bass dips 4-10 dB at a centre
+         * swap, the two basses overlapping briefly); a straight line in dB, as before, left a 13-20 dB hole for a beat.
+         */
+        internal fun knob(x0: Double, x1: Double, y0: Double, y1: Double): Array<DoubleArray> =
+            Array(17) { i -> doubleArrayOf(x0 + (x1 - x0) * i / 16, bassDbOfY(y0 + (y1 - y0) * i / 16)) }
+
+        /** The bass from full to out (knob y 0.5 to 0) over x0..x1. */
+        internal fun down(x0: Double, x1: Double) = knob(x0, x1, 0.5, 0.0)
+
+        /** The bass from out to full (knob y 0 to 0.5) over x0..x1. */
+        internal fun up(x0: Double, x1: Double) = knob(x0, x1, 0.0, 0.5)
+
+        /** [0, KILL] before the points: the band out from the window's start. */
+        private fun withKillFirst(pts: Array<DoubleArray>): Array<DoubleArray> = arrayOf(doubleArrayOf(0.0, BASS_KILL_DB)) + pts
 
         // -----------------------------------------------------------------------------------------
         // reading and writing (override.schema.json; a pick from before the editor migrates as read)
@@ -493,6 +581,7 @@ class ForkV2MixOverride {
             val C = CUT_DB
             val c = ForkV2Curves()
             c.durationSec = r6(D)
+            c.bassBand = true // (a preset's bass is the band, editor.md §3; Auto's own swap is not built here)
             when (lanes[0].toString()) {
                 "smooth" -> {
                     val a = Array(17) { i -> val x = i / 16.0; doubleArrayOf(x, cos(x * PI / 2)) }
@@ -504,9 +593,13 @@ class ForkV2MixOverride {
                     c.out["gain"] = at(D, arrayOf(doubleArrayOf(0.0, 1.0), doubleArrayOf(1.0, 0.0)))
                     c.`in`["gain"] = at(D, arrayOf(doubleArrayOf(0.0, 0.0), doubleArrayOf(1.0, 1.0)))
                 }
+                // Spotify's (editor.md §3, measured 2026-12-11 on DJ club and bearsjourney recordings; the extension's bb4181b,
+                // Morph 35eb056): both songs at full through the window, B from its first moment, A until its last beat and out
+                // over it. Until then B faded in over the first quarter and A out over the last: a third of the window with one
+                // song below full that Spotify plays with both
                 "overlap" -> {
-                    c.out["gain"] = at(D, arrayOf(doubleArrayOf(0.0, 1.0), doubleArrayOf(0.75, 1.0), doubleArrayOf(1.0, 0.0)))
-                    c.`in`["gain"] = at(D, arrayOf(doubleArrayOf(0.0, 0.0), doubleArrayOf(0.25, 1.0)))
+                    c.out["gain"] = at(D, arrayOf(doubleArrayOf(0.0, 1.0), doubleArrayOf(1 - 2 * hb, 1.0), doubleArrayOf(1.0, 0.0)))
+                    c.`in`["gain"] = at(D, arrayOf(doubleArrayOf(0.0, 0.0), doubleArrayOf(e, 1.0)))
                 }
                 "cutInFadeOut" -> {
                     c.out["gain"] = at(D, arrayOf(doubleArrayOf(0.0, 1.0), doubleArrayOf(1.0, 0.0)))
@@ -540,19 +633,40 @@ class ForkV2MixOverride {
                 }
                 else -> return null
             }
+            // The bass goes to BASS_KILL_DB, the band out as Spotify plays it (editor.md §3 "The bass band"; the extension's
+            // 9834354, Morph 82738c5; it went to CUT_DB on the 250 Hz shelf before); the highs to C. Every bass ramp moves
+            // the EQ knob in a straight line, y 0.5 to 0 or 0 to 0.5, 17 points through bassDbOfY (knob, down, up): -9 dB
+            // at its middle, the band out only at its end (the extension's bb4181b, Morph 35eb056). h2: one beat.
+            val K = BASS_KILL_DB
+            val h2 = min(0.5, 2 * hb)
             when (lanes[1].toString()) {
                 "centerBassSwap" -> swap(c, D, 0.5, hb)
-                "endBassSwap" -> swap(c, D, 0.875, hb)
+                // (Spotify's: over the window's last beat, B's bass in at its end; measured 2026-12-08, 3 of 3 pairs)
+                "endBassSwap" -> {
+                    c.out["bassDb"] = at(D, down(1 - h2, 1.0))
+                    c.`in`["bassDb"] = at(D, withKillFirst(up(1 - h2, 1.0)))
+                }
+                // (Spotify's, measured 2026-12-11 on 3 of 3 recorded pairs and set on the knob: our shelves move the analysed
+                // band only about half the knob's dB, so A's highs go to -20 and its mids to -15, past the drawn lanes'
+                // -18; B's highs and mids in by the centre, as the swap. Morph 7974086)
                 "threeBandFade" -> {
                     swap(c, D, 0.5, hb)
-                    c.out["highDb"] = at(D, arrayOf(doubleArrayOf(0.5, 0.0), doubleArrayOf(1.0, C)))
+                    c.out["highDb"] = at(D, arrayOf(doubleArrayOf(0.0, 0.0), doubleArrayOf(0.3, -6.0), doubleArrayOf(0.5, -12.0), doubleArrayOf(0.7, -18.0), doubleArrayOf(1.0, -20.0)))
+                    c.out["midDb"] = at(D, arrayOf(doubleArrayOf(0.0, 0.0), doubleArrayOf(0.2, -2.0), doubleArrayOf(0.5, -6.0), doubleArrayOf(0.7, -10.5), doubleArrayOf(1.0, -15.0)))
                     c.`in`["highDb"] = at(D, arrayOf(doubleArrayOf(0.0, C), doubleArrayOf(0.5, 0.0)))
+                    c.`in`["midDb"] = at(D, arrayOf(doubleArrayOf(0.0, C), doubleArrayOf(0.5, 0.0)))
                 }
-                "quickBassCut" -> c.out["bassDb"] = at(D, arrayOf(doubleArrayOf(0.0, 0.0), doubleArrayOf(2 * hb, C)))
-                "startBassSwap" -> swap(c, D, 0.125, hb)
-                "longBassCut" -> c.out["bassDb"] = at(D, arrayOf(doubleArrayOf(0.0, 0.0), doubleArrayOf(0.5, C)))
-                // an S-curve to CUT at the middle, held there (editor.md §3, from Spotify's editor)
-                "bassFadeOut" -> c.out["bassDb"] = at(D, Array(17) { i -> val t = i / 16.0; doubleArrayOf(t / 2, C * (1 - cos(t * PI)) / 2) })
+                // (Spotify's, measured 2026-12-11 on its recording of For Real -> Heads Will Roll: A's bass untouched, B's out
+                // for the whole window and in over its last beat; ours cut A's at the start before. Morph 7974086)
+                "quickBassCut" -> c.`in`["bassDb"] = at(D, withKillFirst(up(1 - h2, 1.0)))
+                // (Spotify's: over the window's first beat; measured 2026-12-08, 7 of 8 pairs at 0.00-0.05; it was at 1/8)
+                "startBassSwap" -> {
+                    c.out["bassDb"] = at(D, down(0.0, h2))
+                    c.`in`["bassDb"] = at(D, up(0.0, h2))
+                }
+                "longBassCut" -> c.out["bassDb"] = at(D, down(0.0, 0.5))
+                // A's bass eases out over the first half, an S-curve on the EQ knob (y 0.5 to 0), then held (editor.md §3)
+                "bassFadeOut" -> c.out["bassDb"] = at(D, Array(17) { i -> doubleArrayOf(i / 32.0, bassDbOfY(0.25 * (1 + cos(i / 16.0 * PI)))) })
                 "none" -> {}
                 else -> return null
             }
@@ -568,15 +682,21 @@ class ForkV2MixOverride {
                     c.out["highpassHz"] = at(D, arrayOf(doubleArrayOf(0.5, 20.0), doubleArrayOf(1.0, HP_CLOSED)))
                     c.`in`["highpassHz"] = at(D, arrayOf(doubleArrayOf(0.0, HP_CLOSED), doubleArrayOf(0.5, 20.0)))
                 }
+                // (Spotify's two-deck filters, as lpBoth / hpBoth: A's flat to the window's centre, then closing; B's open by
+                // the centre. Its editor (DJ club pairs 34 and 84) and recordings 2026-12-12: over the whole window, A's bass
+                // came out ~10 dB under Spotify's from the centre on (34) and B's high-pass held B's bass -16 dB at the centre where
+                // Spotify's was open (84). The one-deck lpIn / lpOut stay over the whole window: 15 of 17 recorded pairs match)
                 "lpInHpOut" -> {
-                    c.out["highpassHz"] = at(D, arrayOf(doubleArrayOf(0.0, 20.0), doubleArrayOf(1.0, HP_CLOSED)))
-                    c.`in`["lowpassHz"] = at(D, arrayOf(doubleArrayOf(0.0, LP_CLOSED), doubleArrayOf(1.0, 20000.0)))
+                    c.out["highpassHz"] = at(D, arrayOf(doubleArrayOf(0.5, 20.0), doubleArrayOf(1.0, HP_CLOSED)))
+                    c.`in`["lowpassHz"] = at(D, arrayOf(doubleArrayOf(0.0, LP_CLOSED), doubleArrayOf(0.5, 20000.0)))
                 }
-                "hpOut" -> c.out["highpassHz"] = at(D, arrayOf(doubleArrayOf(0.0, 20.0), doubleArrayOf(1.0, HP_CLOSED)))
+                // (Spotify's: flat to the window's centre, then up; its editor (2 screenshots) and recordings 2026-12-11, the
+                // extension's bb4181b; it rose from the start before)
+                "hpOut" -> c.out["highpassHz"] = at(D, arrayOf(doubleArrayOf(0.5, 20.0), doubleArrayOf(1.0, HP_CLOSED)))
                 "lpIn" -> c.`in`["lowpassHz"] = at(D, arrayOf(doubleArrayOf(0.0, LP_CLOSED), doubleArrayOf(1.0, 20000.0)))
-                "hpInLpOut" -> {
-                    c.out["lowpassHz"] = at(D, arrayOf(doubleArrayOf(0.0, 20000.0), doubleArrayOf(1.0, LP_CLOSED)))
-                    c.`in`["highpassHz"] = at(D, arrayOf(doubleArrayOf(0.0, HP_CLOSED), doubleArrayOf(1.0, 20.0)))
+                "hpInLpOut" -> { // (as lpInHpOut above)
+                    c.out["lowpassHz"] = at(D, arrayOf(doubleArrayOf(0.5, 20000.0), doubleArrayOf(1.0, LP_CLOSED)))
+                    c.`in`["highpassHz"] = at(D, arrayOf(doubleArrayOf(0.0, HP_CLOSED), doubleArrayOf(0.5, 20.0)))
                 }
                 "hpHalfOut" -> c.out["highpassHz"] = at(D, arrayOf(doubleArrayOf(0.5, 20.0), doubleArrayOf(1.0, HP_CLOSED)))
                 "noiseOutEnd" -> c.out["noise"] = at(D, arrayOf(doubleArrayOf(0.5, 0.0), doubleArrayOf(1.0, 1.0)))
@@ -595,9 +715,10 @@ class ForkV2MixOverride {
             return c
         }
 
+        /** A swap over a beat around [centre]: A's bass out, B's in, each on the knob (editor.md §3). */
         private fun swap(c: ForkV2Curves, D: Double, centre: Double, hb: Double) {
-            c.out["bassDb"] = at(D, arrayOf(doubleArrayOf(centre - hb, 0.0), doubleArrayOf(centre + hb, CUT_DB)))
-            c.`in`["bassDb"] = at(D, arrayOf(doubleArrayOf(0.0, CUT_DB), doubleArrayOf(centre - hb, CUT_DB), doubleArrayOf(centre + hb, 0.0)))
+            c.out["bassDb"] = at(D, down(centre - hb, centre + hb))
+            c.`in`["bassDb"] = at(D, withKillFirst(up(centre - hb, centre + hb)))
         }
 
         /** Points at fractions of the window, in seconds (rounded as the extension rounds them). */
@@ -618,8 +739,10 @@ class ForkV2MixOverride {
             if (pos == null) return null
             val nudge = pos.nudgeMs / 1000.0
             if (!(beatSec > 0) || downbeatSec.isNaN() || downbeatSec.isInfinite()) return Resolved(pos.sec, false, false, pos.bar)
-            // seconds only (no bar, editor.md §6): the song's nearest beat, the nudges on top, never moved
-            val savedBar = pos.bar ?: return Resolved(r6(downbeatSec + jround((pos.sec - nudge - downbeatSec) / beatSec) * beatSec + nudge), false, true, null)
+            // seconds only (no bar, as another app's mix file gives it): played at the second as saved (the nudge is in it),
+            // never snapped nor moved, as Spotify plays its own (editor.md §6, ruled 2026-12-11: snapped to our grid's
+            // nearest beat, B came in 0.1-0.2 s off Spotify's on 4 of 12 recorded pairs, the same in each take; Morph 72d12e1)
+            val savedBar = pos.bar ?: return Resolved(pos.sec, false, false, null)
             val bar = 4 * beatSec
             val t = downbeatSec + savedBar * bar + pos.beat * beatSec + nudge
             if (pos.sec.isNaN() || abs(t - pos.sec) <= beatSec) return Resolved(r6(t), false, true, pos.bar)

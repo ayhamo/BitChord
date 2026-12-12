@@ -78,7 +78,7 @@ internal object ForkV2SpotifyMix {
         if (v < VERSION) return refuse("this Spotify mix file is version ${v.toLong()}: it has no YouTube ids yet (version $VERSION has them)")
         val list = j["mixes"] as? List<Any?>
         if (list.isNullOrEmpty()) return refuse("the mix file has no mixes")
-        if (list.size > ForkV2MixFile.MAX) return refuse("the mix file has ${list.size} mixes: ${ForkV2MixFile.MAX} is the most")
+        // (any number of mixes: the file's 5 MB is its only limit, mix-file.md rule 1, ruled 2026-12-11)
         val lost = Lost()
         val items = list.mapIndexed { i, e ->
             val m = e as? Map<String, Any?>
@@ -137,8 +137,11 @@ internal object ForkV2SpotifyMix {
 
     private fun clamp(x: Double, lo: Double, hi: Double) = max(lo, kotlin.math.min(hi, x))
 
-    /** A curve's y to the drawing's value; [linear]: a two-point line is kept as its two points, else sampled at 5. */
-    private class F(val linear: Boolean, val f: (Double) -> Double)
+    /**
+     * A curve's y to the drawing's value; [linear]: a two-point line is kept as its two points, else sampled at 5;
+     * [dense]: a line in y that is not a line in the value (the bass band's knob), each sloped part taken in 8 steps.
+     */
+    private class F(val linear: Boolean, val dense: Boolean = false, val f: (Double) -> Double)
 
     /** One Spotify mix as a `custom` override in its stored JSON form (rules 3 to 6), or null when its timing is not valid. */
     @Suppress("UNCHECKED_CAST")
@@ -205,6 +208,18 @@ internal object ForkV2SpotifyMix {
                         for (i in 0..3) { x += w[i] * P[i][0]; y += w[i] * P[i][1] }
                         pts += doubleArrayOf(at(x), f.f(y))
                     }
+                } else if (f.dense) {
+                    // (the extension's 9834354: a straight knob ramp is a curve in dB, so it is sampled where it slopes)
+                    pts += doubleArrayOf(at(P[0][0]), f.f(P[0][1]))
+                    for (i in 1 until P.size) {
+                        val a = P[i - 1]
+                        val b = P[i]
+                        val n = if (b[1] == a[1]) 1 else 8
+                        for (k in 1..n) {
+                            val t = k / n.toDouble()
+                            pts += doubleArrayOf(at(a[0] + t * (b[0] - a[0])), f.f(a[1] + t * (b[1] - a[1])))
+                        }
+                    }
                 } else if (f.linear) {
                     for (p in P) pts += doubleArrayOf(at(p[0]), f.f(p[1]))
                 } else {
@@ -221,12 +236,20 @@ internal object ForkV2SpotifyMix {
                 val q = listOf(r3(clamp(p[0], 0.0, N)), r3(p[1]))
                 if (out.isEmpty() || out.last() != q) out += q
             }
-            return out
+            // Points at one x (a segment with start == end, Spotify's instant jump, or steps closer than the rounding): the
+            // first and the last, a jump from the value before to the value after. A drawing keeps two points at one x
+            // (editor.md §10 rule 2), so a third was dropped and the jump lost: the extension's bb7cefe, on Feel This Moment
+            // -> Domino, A's bass [32, -1.74] then 4 beats down to -54 instead of out at beat 32 (64 decks in 45 mixes).
+            return out.filterIndexed { i, p -> !(i > 0 && i < out.size - 1 && out[i - 1][0] == p[0] && out[i + 1][0] == p[0]) }
         }
         val gain = F(true) { y -> clamp(y, 0.0, 1.0) }
         val amount = gain
         val amountAbove = F(true) { y -> clamp((y - 0.5) / 0.5, 0.0, 1.0) }
         val db = F(true) { y -> if (y >= 0.5) 0.0 else CUT * (0.5 - y) / 0.5 }
+        // the low band as Spotify plays it (editor.md §3 "The bass band", measured 2026-12-08; the extension's 9834354): to
+        // BASS_KILL_DB at 0, a boost above 0.5. It was db above, -18 dB at most and no boost; mixes imported before keep
+        // their -18 dB drawings until imported again
+        val bass = F(linear = false, dense = true) { y -> ForkV2MixOverride.bassDbOfY(clamp(y, 0.0, 1.0)) }
 
         // a lane's shape as a drawing (the deck a curve leaves out)
         fun shape(lane: String, v: String): Map<String, Any?> {
@@ -247,8 +270,10 @@ internal object ForkV2SpotifyMix {
                 if (!truthy(e?.get("low")) && !truthy(e?.get("mid")) && !truthy(e?.get("high"))) return b
                 val out = LinkedHashMap<String, Any?>()
                 for ((k, ours) in listOf("low" to "bass", "mid" to "mid", "high" to "high")) {
-                    val pts = e!![k]?.takeIf { truthy(it) }?.let { points(it, db) }
-                    if (pts != null && pts.any { it[1] < 0 }) out[ours] = pts
+                    val low = k == "low"
+                    val pts = e!![k]?.takeIf { truthy(it) }?.let { points(it, if (low) bass else db) }
+                    // (the bass: kept unless 0 dB all through, a boost-only curve too)
+                    if (pts != null && pts.any { if (low) it[1] != 0.0 else it[1] < 0 }) out[ours] = pts
                 }
                 return out
             }
@@ -307,6 +332,18 @@ internal object ForkV2SpotifyMix {
             if (t?.send == "echoSend") d["echoBeats"] = t.beats
             if (t?.send == "delaySend") d["delayBeats"] = t.beats
             lanes["fx"] = d
+        }
+        // No bars: a lane still named is drawn over the mix's own length, else that length is lost and the mix plays the
+        // default seconds (spotify-mixes.md rule 4; the extension's bb4181b, Morph 35eb056: bearsjourney's 5 s How Deep Is
+        // Your Love > Shake It Off played over 12 s, 2026-12-11)
+        if (bars == 0) {
+            for (k in listOf("volume", "eq", "effect")) {
+                val v = lanes[k] as? String ?: continue
+                if (v == "none") continue
+                val d = shape(k, v)
+                fun empty(deck: Any?) = deck == null || (deck is Map<*, *> && deck.isEmpty()) || (deck is List<*> && deck.isEmpty())
+                if (!empty(d["out"]) || !empty(d["in"])) lanes[k] = d
+            }
         }
         // an Effects lane that is none is not written (editor.md §12 rule 1)
         if (lanes["fx"] == "none") lanes.remove("fx")

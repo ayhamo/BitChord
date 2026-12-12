@@ -48,7 +48,7 @@ class ForkV2EditorCasesTest {
     @Test
     fun presetAndLaneCurvesMatchTheCases() {
         val cases = cases()["curves"] as List<Any?>
-        assertEquals(27, cases.size)
+        assertEquals(30, cases.size)
         val diffs = ArrayList<String>()
         for (o in cases) {
             val c = o as Map<String, Any?>
@@ -105,7 +105,7 @@ class ForkV2EditorCasesTest {
     @Test
     fun overridesPlayTheWindowsTheCasesSay() {
         val cases = cases()["plans"] as List<Any?>
-        assertEquals(11, cases.size)
+        assertEquals(13, cases.size)
         val diffs = ArrayList<String>()
         for (o in cases) {
             val c = o as Map<String, Any?>
@@ -148,7 +148,7 @@ class ForkV2EditorCasesTest {
     @Test
     fun drawnCurvesMatchTheCases() {
         val cases = (cases()["draw"] as List<Any?>).map { it as Map<String, Any?> }.filter { it["name"] != null }
-        assertEquals(17, cases.size)
+        assertEquals(17, cases.size) // named: one of the 18 is the notes line
         val diffs = ArrayList<String>()
         for (c in cases) {
             val got: Any? = when (c["fn"]) {
@@ -265,7 +265,11 @@ class ForkV2EditorCasesTest {
         assertEquals(listOf("bass", "mid", "high"), props("eqDeck").keys.toList())
         assertEquals(listOf("lp", "hp", "noise"), props("effectDeck").keys.toList())
         assertEquals(listOf("echo", "reverb", "delay"), props("fxDeck").keys.toList())
-        for ((def, key) in listOf("gainCurve" to "gain", "dbCurve" to "bassDb", "hzCurve" to "lowpassHz")) {
+        // (dbCurve is the mids' and highs' range: the bass runs -54..+6.02 on the knob's scale since the extension's
+        // 9834354, which the schema's shared dbCurve doesn't say yet)
+        assertEquals(ForkV2MixOverride.BASS_KILL_DB, ForkV2Drawing.CURVES["bassDb"]!!.lo, 0.0)
+        assertEquals(ForkV2MixOverride.BASS_BOOST_DB, ForkV2Drawing.CURVES["bassDb"]!!.hi, 0.0)
+        for ((def, key) in listOf("gainCurve" to "gain", "dbCurve" to "midDb", "hzCurve" to "lowpassHz")) {
             val range = (((defs[def] as Map<String, Any?>)["items"] as Map<String, Any?>)["prefixItems"] as List<Any?>)[1] as Map<String, Any?>
             val c = ForkV2Drawing.CURVES[key]!!
             assertEquals(c.lo, (range["minimum"] as Number).toDouble(), def)
@@ -385,34 +389,20 @@ class ForkV2EditorCasesTest {
         assertEquals(33.437, ForkV2MixOverride.resolveWindow(off, 1.25, 0.5)!!.sec, 0.005)
     }
 
-    // ── the store's cap and lock (editor.md §1) ──
+    // ── the store keeps every override (editor.md §1, no cap since 2026-12-11) ──
 
     @Test
-    fun threeHundredUnlockedOldestSavedFirstOutAndLocksExempt() {
+    fun everyOverrideIsKeptAndNoLockIsRefused() {
         var t = 10_000L
         ForkV2OverrideStore.clock = { t++ }
-        for (i in 0 until 5) {
-            ForkV2OverrideStore.put("L$i", "x", full())
-        }
-        for (i in 0 until ForkV2MixOverride.MAX_UNLOCKED + 3) ForkV2OverrideStore.put("u$i", "x", bars(8))
+        for (i in 0 until 600) assertNull(ForkV2OverrideStore.put("L$i", "x", full()))
+        for (i in 0 until 600) ForkV2OverrideStore.put("u$i", "x", bars(8))
         val m = ForkV2OverrideStore.overrides.value
-        assertEquals(ForkV2MixOverride.MAX_UNLOCKED + 5, m.size, "locked ones don't count")
-        for (i in 0 until 5) assertNotNull(m["L$i>x"], "never evicted")
-        for (i in 0 until 3) assertNull(m["u$i>x"], "the oldest saved went")
-        assertNotNull(m["u3>x"])
-    }
-
-    @Test
-    fun aLockPastFiveHundredIsRefusedWithTheMessage() {
-        for (i in 0 until ForkV2MixOverride.MAX_LOCKED) assertNull(ForkV2OverrideStore.put("L$i", "x", full()))
-        assertEquals("500 pairs are locked already: unlock one first", ForkV2OverrideStore.put("one", "more", full()))
-        assertNull(ForkV2OverrideStore.get("one", "more"), "refused: nothing saved")
+        assertEquals(1200, m.size)
+        assertNotNull(m["u0>x"], "the oldest saved stays")
         ForkV2OverrideStore.put("one", "more", bars(4))
-        assertEquals(ForkV2OverrideStore.LOCK_CAP_REFUSAL, ForkV2OverrideStore.setLocked("one", "more", true))
-        assertFalse(ForkV2OverrideStore.get("one", "more")!!.lock)
-        assertNull(ForkV2OverrideStore.put("L7", "x", full()), "a locked pair saved again is no new lock")
-        assertNull(ForkV2OverrideStore.setLocked("L7", "x", false))
-        assertNull(ForkV2OverrideStore.setLocked("one", "more", true), "room again")
+        assertNull(ForkV2OverrideStore.setLocked("one", "more", true))
+        assertTrue(ForkV2OverrideStore.get("one", "more")!!.lock)
     }
 
     // ── the planner with an override (editor.md §4, §6, §9) ──
@@ -457,9 +447,25 @@ class ForkV2EditorCasesTest {
         val sync = plan(s, a, b, ov("""{"beatMatch":"sync"}"""))
         assertNull(sync.glide)
         assertEquals("blend", sync.style)
-        // tempo only moves up: the next song faster, so the playing one is brought up to it
-        assertEquals(1.0, sync.rate, 1e-9)
-        assertTrue(sync.outRate > 1.05)
+        // Spotify's way (editor.md §4, ruled 2026-12-08 [all]): A held at its own tempo, B slowed to it, then B back to
+        // its own at 0.5% a second; no ramp of A before the window
+        assertEquals(120 / 127.2, sync.rate, 1e-9)
+        assertEquals(1.0, sync.outRate, 1e-9)
+        assertEquals(0, sync.rampBeats)
+        assertEquals(0.005, sync.glideBackPerSec, 1e-12)
+        // the deck's glide back at 0.5% a second: 0.05 of rate in 10 s, (|r - 1| / 0.005) s after the window
+        val m = ForkV2Mix.blend(sync, "a", "b", 200.0)
+        val back = kotlin.math.abs(sync.rate - 1) / 0.005
+        val end = m.t0 + m.D
+        assertEquals(sync.rate, m.`in`.rateAt(end + 0.01), 1e-3)
+        assertEquals((sync.rate + 1) / 2, m.`in`.rateAt(end + back / 2), 3e-3)
+        assertEquals(1.0, m.`in`.rateAt(end + back + 0.3), 1e-9)
+        // Auto's own blend keeps tempo moving only up, and the deck's 1% glide back
+        val auto = plan(s, a, ForkV2PlannerTest.song("b", 123.0, 180.0, 0.9), null)
+        assertNull(auto.glide)
+        assertEquals(1.0, auto.rate, 1e-9)
+        assertTrue(auto.outRate > 1.02)
+        assertEquals(0.0, auto.glideBackPerSec, 0.0)
         val glide = plan(s, a, ForkV2PlannerTest.song("b", 121.2, 180.0, 0.9), ov("""{"beatMatch":"glide"}"""))
         assertNotNull(glide.glide, "Glide asks for the glide even under 4%")
     }
@@ -539,6 +545,7 @@ class ForkV2EditorCasesTest {
         assertFalse(p.fallback, "a preset can't play on a plain crossfade")
         // with beat match off the swap is 2% of the window either side of the centre
         assertEquals(0.48 * p.durationSec, p.curves!!.out["bassDb"]!![0][0], 1e-5)
+        assertTrue(p.curves!!.bassBand)
     }
 
     @Test
@@ -546,11 +553,17 @@ class ForkV2EditorCasesTest {
         val s = v3()
         val a = ForkV2PlannerTest.song("a", 120.0, 200.0, 0.9)
         val b = ForkV2PlannerTest.song("b", 120.0, 180.0, 0.9)
-        // A's mix-out asked at bar 97 (194.5 s): an 8 s window has to start by 191.7 s to end by
-        // 199.7 s, so it moves back onto the last downbeat that fits (bar 95, 190.5 s)
-        val p = plan(s, a, b, ov("""{"window":{"out":{"bar":97,"sec":194.5},"in":{"bar":4,"sec":8.5}}}"""))
+        // A's mix-out asked at bar 99 (198.5 s): A must still play a bar of the window (2 s) by 199.7 s, so it moves back
+        // onto the last downbeat that fits (bar 98, 196.5 s); the window runs on past A's end (editor.md §6, 2026-12-08)
+        val p = plan(s, a, b, ov("""{"window":{"out":{"bar":99,"sec":198.5},"in":{"bar":4,"sec":8.5}}}"""))
         assertEquals("blend", p.style)
-        assertEquals(190.5, p.mixOutTrackTime, 1e-9)
+        assertEquals(196.5, p.mixOutTrackTime, 1e-9)
+        assertTrue(p.mixOutTrackTime + p.durationSec > 200)
+        // bar 97 (194.5 s), its window 6 s past A's end: played as placed
+        val past = plan(s, a, b, ov("""{"window":{"out":{"bar":97,"sec":194.5},"in":{"bar":4,"sec":8.5}}}"""))
+        assertEquals("blend", past.style)
+        assertEquals(194.5, past.mixOutTrackTime, 1e-9)
+        assertNull(past.warnings)
         val w = p.warnings!!
         assertTrue(w[0].startsWith("the mix-out moved to"), w.joinToString("; "))
         assertEquals(8.5, p.mixInTrackTime, 1e-9)
@@ -580,9 +593,15 @@ class ForkV2EditorCasesTest {
         assertEquals(20.0, m.`in`.hpHz.at(m.t0 + m.D / 2 + 0.1), 1e-6)
         // the playing song's bass goes at the centre, the next song's comes in
         assertEquals(0.0, m.out.lowDb.at(m.t0 + 0.1), 1e-9)
-        assertEquals(ForkV2MixOverride.CUT_DB, m.out.lowDb.at(m.t0 + m.D - 0.1), 1e-9)
-        assertEquals(ForkV2MixOverride.CUT_DB, m.`in`.lowDb.at(m.t0 + 0.1), 1e-9)
+        // (the band out, editor.md §3 "The bass band", on the shelf and its two peaks; Auto's own swap on the shelf alone)
+        assertEquals(ForkV2MixOverride.BASS_KILL_DB, m.out.lowDb.at(m.t0 + m.D - 0.1), 1e-9)
+        assertEquals(ForkV2MixOverride.BASS_KILL_DB, m.`in`.lowDb.at(m.t0 + 0.1), 1e-9)
         assertEquals(0.0, m.`in`.lowDb.at(m.t0 + m.D - 0.1), 1e-9)
+        assertTrue(m.out.bassBand && m.`in`.bassBand)
+        val f = ForkV2Transition(plan(s, a, b, ov("""{"preset":"melt"}""")), m).frameAt(m.t0 + 0.1, ForkV2Transition.Frame())
+        assertTrue(f.outBassBand && f.inBassBand)
+        val autoMix = ForkV2Mix.blend(plan(s, a, b, null), "a", "b", 200.0)
+        assertFalse(autoMix.out.bassBand || autoMix.`in`.bassBand, "Auto's own swap: the shelf alone")
     }
 
     // ── helpers ──
