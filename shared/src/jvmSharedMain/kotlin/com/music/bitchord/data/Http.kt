@@ -1,5 +1,6 @@
 package com.music.bitchord.data
 
+import com.music.bitchord.data.proxy.ProxyRouter
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
@@ -143,6 +144,12 @@ object Http {
         .retryOnConnectionFailure(true)
         .dispatcher(Dispatcher().apply { maxRequestsPerHost = 16 })
         .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+        // The selector is asked once per connection, so a proxy change takes
+        // effect for new connections without rebuilding every client that was
+        // derived from this one.
+        .proxySelector(ProxyRouter.selector)
+        .proxyAuthenticator(ProxyRouter.proxyAuthenticator)
+        .addInterceptor(ProxyRouter.failClosedInterceptor)
         .addInterceptor(ForkAppleBackoff.interceptor) // fork: one pause for all Apple requests after a 429 (ForkAppleBackoff)
         .apply { if (USAGE_LOGGING_ENABLED) addNetworkInterceptor(usageInterceptor) }
         .build()
@@ -165,4 +172,14 @@ object Http {
         .addInterceptor(webDavInterceptor)
         .addInterceptor { chain -> forkInterceptor?.intercept(chain) ?: chain.proceed(chain.request()) } // fork: on the credentialed client only, beside upstream's WebDAV one
         .build()
+
+    /**
+     * Drops pooled connections after a proxy change.
+     *
+     * A kept-alive socket was opened through the old route; reusing it would
+     * quietly send the next request around the proxy the user just selected.
+     */
+    fun evictConnections() {
+        client.connectionPool.evictAll()
+    }
 }

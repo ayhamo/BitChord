@@ -193,3 +193,10 @@ private fun LazyListScope.forkHomeError(message: String, onRetry: () -> Unit) {
         MessageState(message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
     }
 }
+
+/**
+ * Whether [forkHomeFeed]'s [keyPrefix] is YouTube's section, or the whole feed when there are no
+ * sections. Top Picks and Find Your Mood are drawn there only, once, since upstream's v1.11 moved
+ * both into its arranged Home rows (`homeRows`) and every section draws its own rows.
+ */
+internal fun forkYoutubeSection(keyPrefix: String): Boolean = keyPrefix.isEmpty() || keyPrefix.startsWith("youtube")
