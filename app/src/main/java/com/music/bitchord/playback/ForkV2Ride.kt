@@ -108,6 +108,22 @@ internal object ForkV2Ride {
     internal fun needsSpeed(current: Float, wanted: Float): Boolean = abs(current - wanted) > SPEED_EPSILON
 
     /**
+     * The mix is over at the window's end (editor.md §6 [all], ruled 2026-12-15, the user: "once its out of automix window,
+     * its done, no more mixing"; the extension's a96f566, crossfade.js `mixShown`, `live.winEnd`): from [progress] 1 an
+     * Automix v2 blend no longer shows as mixing, so the player bar's "Mixing" and its beat pulse go and the overview leaves
+     * the mix (its "mixing now"), though the controller keeps the blend while an effect tail rings on ([tailDone], up to
+     * [TAIL_MAX_MS]; Auto's own echo and reverb tails made that most of Automix v2's blends since "Auto's tools") and it
+     * hands B over. True once over: the controller then drops its mix view instead of publishing the blend's beat again.
+     * BitChord's own style is left as upstream has it ([t] null).
+     */
+    fun windowOver(t: ForkV2Transition?, progress: Float): Boolean {
+        if (t == null || progress < 1f) return false
+        AppSettings.smartMixInProgress.value = false
+        AppSettings.smartMixBlend.value = null
+        return true
+    }
+
+    /**
      * The blend stopped at [progress]: its move counts once it ran to its end (progress 1), never when called off
      * (versions.md "No effect three times in a row": "each one when the mix reaches its real end"). It counted at the
      * blend's start before, so a skip or a pause mid-blend counted a move nobody heard out.

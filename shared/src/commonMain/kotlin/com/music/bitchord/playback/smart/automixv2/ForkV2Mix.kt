@@ -546,6 +546,9 @@ class ForkV2Mix {
                 preset(m, p)
             } else {
                 planned(m, p)
+                // Auto's tail on its own fader (versions.md "Auto's tools" rule 4; crossfade.js autoSends, extension
+                // 8f31687): the plan's send curves and echo time, played as a preset's are; the rest is Auto's own
+                p.curves?.let { c -> if (p.tools?.fx != null) sends(m, c, if (c.durationSec > 0) c.durationSec else m.D) }
             }
             val name = if (p.v3) "Automix v2" else if (m.v2) "Automix Classic" else "Automix"
             val kind = if ("dropin" == p.shape) " · drop-in" else if ("muffle" == p.shape) " · muffle" else if ("echo" == p.shape) " · echo out" else if (p.glide != null) " · glide" else ""
@@ -630,6 +633,15 @@ class ForkV2Mix {
             // (crossfade.js presetShape: the returns ring on by themselves)
             play(m.out.midDb, c.out["midDb"], m.t0, P, m.D, false, null)
             play(m.`in`.midDb, c.`in`["midDb"], m.t0, P, m.D, false, null)
+            sends(m, c, P)
+        }
+
+        /**
+         * The noise and the sends of curves [c] over their window [P] (editor.md §12), each 0 again just after the window's
+         * end so the returns ring on by themselves, and the echo's and delay's times: a preset's, and Auto's own tail
+         * (crossfade.js presetShape, autoSends).
+         */
+        private fun sends(m: ForkV2Mix, c: ForkV2Curves, P: Double) {
             for (d in listOf(true, false)) {
                 val deck = if (d) m.out else m.`in`
                 val side = if (d) c.out else c.`in`

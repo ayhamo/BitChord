@@ -218,7 +218,7 @@ class ForkV2MixFileTest {
     }
 
     /**
-     * The research file of Spotify's mixes (research/spotify-mixes/all-mixes.json: 516 mixes, 1.38 MB, past the old
+     * The research file of Spotify's mixes (research/spotify-mixes/all-mixes.json: 523 mixes since 2026-12-16 (516 before), 1.38 MB, past the old
      * 500-mix and 2 MB caps) is read whole. Read from /research where it is mounted; skipped on CI without it.
      */
     @Test
@@ -232,8 +232,8 @@ class ForkV2MixFileTest {
         kotlin.test.assertTrue(text.length > 1_000_000 && text.length <= ForkV2MixFile.MAX_BYTES, "${text.length} characters")
         val r = ForkV2MixFile.read(text)
         assertNull(r.refused)
-        assertEquals(516, r.mixes.size + r.skipped.size, "every mix read: ${r.skipped.take(5)}")
-        assertEquals(516, r.mixes.size, "none skipped: ${r.skipped.take(5)}")
+        assertEquals(523, r.mixes.size + r.skipped.size, "every mix read: ${r.skipped.take(5)}")
+        assertEquals(523, r.mixes.size, "none skipped: ${r.skipped.take(5)}")
     }
 
     /**

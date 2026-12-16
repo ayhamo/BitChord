@@ -195,6 +195,20 @@ internal object DesktopPlayerSettings : PlayerSettingsSource {
     override val audioQualityWifi = MutableStateFlow(AudioQuality.LOSSLESS)
     override val canvasOverCellular = MutableStateFlow(true)
     override val fullBleedArtwork = MutableStateFlow(false)
+    // fork: v1.11's members. The PC keeps them off: upstream's Karaoke is the phone's stem model (the PC
+    // has its own vocal canceller in the equalizer, ForkKaraoke), Automix's heat pause is the phone's,
+    // and the PC's player has no handle or artist-video switch rows.
+    override val disableArtistVideo = MutableStateFlow(false)
+    override val portraitCoverArt = MutableStateFlow(false)
+    override val hidePlayerHandle = MutableStateFlow(false)
+    override val automixCooling = MutableStateFlow(false)
+    override val karaokeFeature = MutableStateFlow(false)
+    override val karaokeEnabled = MutableStateFlow(false)
+    override val karaokeMix = MutableStateFlow(com.music.bitchord.ui.player.KaraokeMix())
+    override val karaokeStatus = MutableStateFlow(com.music.bitchord.ui.player.KaraokeStatus.Off)
+    override val karaokeUnsupported = MutableStateFlow(true)
+    override fun setKaraokeEnabled(on: Boolean) = Unit // fork: off on the PC (above)
+    override fun setKaraokeLevel(stem: com.music.bitchord.ui.player.KaraokeStem, value: Float) = Unit // fork: off on the PC (above)
     // fork: v1.10's members, off as the PC has no rows for them yet (Best Part button: its row in the canvas settings)
     override val showTotalDuration = MutableStateFlow(false)
     override val hideLyricsPreview = MutableStateFlow(false)

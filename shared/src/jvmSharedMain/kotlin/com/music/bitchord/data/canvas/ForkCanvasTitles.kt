@@ -33,3 +33,28 @@ fun titlesMatch(got: String, wanted: String): Boolean {
     val want = wanted.normalizeTitleForMatch()
     return want.isNotEmpty() && got.normalizeTitleForMatch() == want
 }
+
+/** The words a YouTube tag in brackets is made of (canvas.md §3 rule 12). */
+private val YT_TAG_WORDS = setOf(
+    "official", "audio", "video", "music", "videoclip", "clip", "lyric", "lyrics",
+    "visualizer", "visualiser", "hd", "hq", "4k", "mv", "m/v",
+)
+private val TAG_BRACKET = Regex("""\s*[(\[]([^()\[\]]*)[)\]]""")
+private val SPACES = Regex("""\s+""")
+
+/**
+ * Fork: the title Apple's catalogue is searched and scored with (canvas.md §3 rule 12 [all],
+ * 2026-12-16). YouTube's own tags in a bracket, round or square, holding only [YT_TAG_WORDS]
+ * ("(Audio)", "[Official Music Video]", "(Lyric Video)", any case) are not part of the song's name,
+ * and Apple's search answers nothing for a term with them: JYT's "Which One (Audio)" found no
+ * motion art while "Which One" finds its album. Every other bracket stays ("(Remix)", "(feat. X)",
+ * "(Live Audio)"). A title of tags only is searched as it is. The extension's `appleTitle`
+ * (bg-plus.js), line for line.
+ */
+fun appleTitle(title: String): String {
+    val t = TAG_BRACKET.replace(title) { m ->
+        val words = m.groupValues[1].lowercase(java.util.Locale.ROOT).split(SPACES).filter(String::isNotEmpty)
+        if (words.isNotEmpty() && words.all { it in YT_TAG_WORDS }) "" else m.value
+    }.replace(SPACES, " ").trim()
+    return t.ifEmpty { title.trim() }
+}

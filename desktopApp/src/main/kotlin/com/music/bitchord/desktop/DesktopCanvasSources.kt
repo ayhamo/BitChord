@@ -146,6 +146,7 @@ internal object DesktopAppleMusicCanvas {
     }
 
     fun search(title: String, artist: String, album: String?): DesktopCanvasArtwork? {
+        @Suppress("NAME_SHADOWING") val title = com.music.bitchord.data.canvas.appleTitle(title) // fork: YouTube's bracketed tags leave the term and the score (canvas.md §3 rule 12)
         val bearer = token() ?: return com.music.bitchord.data.canvas.ForkCanvasLookup.coolingDown("Apple Music: no token", retryTokenAfterMs) // fork: was `return null`; no token means the scrape is backing off until then
         // The catalog search is term-based, so fold everything known into the term: an artist name
         // alone pulls in their whole discography for the scoring to then reject.

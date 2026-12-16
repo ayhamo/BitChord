@@ -23,6 +23,7 @@ class ForkV2SpecFixturesTest {
 
     @Test
     fun plansMatchTheExtensionsGoldenPlans() {
+        ForkV2Moves.clear() // (the goldens plan with nothing heard: Auto's tools in their own order, versions.md "Auto's tools" rule 8)
         val spec = specDir()
         val pairs = pairFiles(spec)
         val diffs = ArrayList<String>()
@@ -414,6 +415,20 @@ class ForkV2SpecFixturesTest {
         m["bpm"] = p.bpm
         m["outBpm"] = p.outBpm
         m["inBpm"] = p.inBpm
+        // Auto's tools (versions.md "Auto's tools" rule 9, extension 8f31687): the lane move's preset, what was taken and why
+        if (p.preset != null) m["preset"] = p.preset
+        p.tools?.let { t ->
+            val tm = LinkedHashMap<String, Any?>()
+            tm["moves"] = t.moves
+            tm["why"] = t.why
+            t.lanes?.let { tm["lanes"] = it }
+            t.fx?.let { tm["fx"] = it }
+            t.looping?.let { tm["looping"] = it }
+            if (t.cue) tm["cue"] = true
+            m["tools"] = tm
+        }
+        if (p.loopSec > 0) m["loopSec"] = p.loopSec
+        p.cuesIn?.let { c -> m["cuesIn"] = c.map { q -> q.toList() } }
         m["curves"] = curvesJson(p.curves)
         return m
     }
@@ -435,6 +450,8 @@ class ForkV2SpecFixturesTest {
         m["durationSec"] = c.durationSec
         m["out"] = deckJson(c.out)
         m["in"] = deckJson(c.`in`)
+        c.fxTime?.let { m["fxTime"] = linkedMapOf("echoSec" to it[0], "delaySec" to it[1]) }
+        if (c.loopBeats > 0) m["loopBeats"] = c.loopBeats.toDouble()
         return m
     }
 

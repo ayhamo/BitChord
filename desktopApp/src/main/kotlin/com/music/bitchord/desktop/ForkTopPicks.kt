@@ -94,7 +94,8 @@ internal object ForkTopPicks {
             val built = try {
                 // The Replay read is a preference read and a sort: off the window's thread, as the app's own.
                 val taste = withContext(Dispatchers.IO) { localTaste() }
-                TopPicks.build(homeShelves(), taste).takeIf { it.isNotEmpty() }
+                // v1.11: build returns the row with its memory (affinity, recent), fed back from the stored row
+                TopPicks.build(homeShelves(), taste, affinity = stored?.affinity.orEmpty(), recent = stored?.recent.orEmpty()).takeIf { it.picks.isNotEmpty() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -109,12 +110,12 @@ internal object ForkTopPicks {
                 if (_picks.value == null) _picks.value = emptyList()
                 return@launch
             }
-            _picks.value = built
-            DesktopTrackLog.log("topPicks: ${built.size} cards (${built.joinToString { it.kind.name }})")
+            _picks.value = built.picks
+            DesktopTrackLog.log("topPicks: ${built.picks.size} cards (${built.picks.joinToString { it.kind.name }})")
             withContext(Dispatchers.IO) {
                 runCatching {
                     file().apply { parentFile?.mkdirs() }
-                        .writeText(TopPicks.encode(TopPicks.Stored(identity, slot, built, AppleArtistPhotos.snapshot())))
+                        .writeText(TopPicks.encode(TopPicks.Stored(identity, slot, built.picks, AppleArtistPhotos.snapshot(), built.affinity, built.recent)))
                 }
             }
         }

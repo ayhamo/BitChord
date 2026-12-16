@@ -1359,7 +1359,7 @@ internal fun ForkTransitionEditor(live: Boolean, view: MixTransitionView?, modif
         if (pending == null) return@LaunchedEffect
         if (pending.first != m.pairKey || !m.editable) {
             ForkEditorUi.pendingDraw = null
-        } else if (plan != null && plan.style != "loop" && !m.playsLoop && plan.preset == "custom") {
+        } else if (plan != null && plan.style != "loop" && !m.playsLoop && plan.preset == "custom" && plan.tools == null) { // (Auto's own start bass swap is a Custom set too, not the listener's: versions.md "Auto's tools")
             ForkEditorUi.pendingDraw = null
             startDraw(m, pending.second)
         }

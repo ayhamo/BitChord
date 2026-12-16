@@ -167,6 +167,21 @@ object ForkV2Planner {
          */
         var inDelaySec = 0.0
 
+        /**
+         * What Automix v2's own blend took from the editor's tools (versions.md "Auto's tools" rule 9, plan.schema.json
+         * `tools`; [ForkV2Tools]), or null: today's blend. A lane move also sets [preset] (its id; `custom` for the start
+         * bass swap) and its curves, so both engines play it as they play a preset; a tail on Auto's own fader plays
+         * through [ForkV2Mix]'s sends ([ForkV2Mix.shape]).
+         */
+        var tools: ForkV2Tools.Applied? = null
+
+        /**
+         * B's cue jumps (mix-file.md rule 2 `cues`, plan.schema.json `cuesIn`): each [t, s], at mix second t B jumps to its
+         * song second s. Only Auto's own cue to B's hook sets it here ([ForkV2Tools], rule 6), and only when the engines
+         * play cue jumps ([ForkV2Tools.CUES_PLAYED]); null: none.
+         */
+        var cuesIn: Array<DoubleArray>? = null
+
         /** B's second at the mix start (crossfade.js inStartOf): its mix-in less the late entry, before 0 while B is silent. */
         fun inStart(): Double = mixInTrackTime - inDelaySec * rate
 
@@ -221,6 +236,8 @@ object ForkV2Planner {
             p.curves = curves
             p.kick = kick
             p.inDelaySec = inDelaySec
+            p.tools = tools
+            p.cuesIn = cuesIn
             return p
         }
 
@@ -235,7 +252,11 @@ object ForkV2Planner {
             glide?.let { b.append(forkV2Format(", glide x%.4f over %d beats", it.q, it.beats)) }
             trim?.let { if (it.outDb != 0.0 || it.inDb != 0.0) b.append(forkV2Format(", trim out %.1f / in %.1f dB", it.outDb, it.inDb)) }
             if (reason != null) b.append(" (").append(reason).append(')')
-            if (preset != null || warnings != null) {
+            val t = tools
+            // (Auto's own tools say what they are and why, not "[editor: …]": no pick of the listener's set them; crossfade.js djNote)
+            if (t != null) {
+                b.append(" [Auto's tools: ").append(t.moves.joinToString(", ")).append(" (").append(t.why.joinToString("; ")).append(")]")
+            } else if (preset != null || warnings != null) {
                 b.append(" [editor: ").append(preset ?: "auto")
                 warnings?.forEach { b.append("; ").append(it) }
                 b.append(']')
@@ -326,15 +347,28 @@ object ForkV2Planner {
         return sum / (i1 - i0 + 1) / a.energy
     }
 
-    internal fun autoBars(cur: ForkV2Analysis, next: ForkV2Analysis, g: Grid, entrySec: Double, filter: Boolean): Int {
+    /**
+     * Automix v2's long intro (versions.md "Auto's tools" rule 7, the user 2026-12-15 [all]; automix.js autoBars,
+     * extension 8f31687): an intro of [LONG_INTRO_BARS] or more of B's bars past its first downbeat holds a window twice
+     * as long, the caps 12 s and 16 s becoming [LONG_MAX_SEC] and [LONG_CALM_MAX_SEC]. Spotify's DJs blend over a long
+     * intro for 16 bars where Auto's 16 beats left most of it unheard; 40% of the next song stays the limit.
+     */
+    internal const val LONG_INTRO_BARS = 16
+    internal const val LONG_MAX_SEC = 16.0
+    internal const val LONG_CALM_MAX_SEC = 32.0
+
+    internal fun autoBars(cur: ForkV2Analysis, next: ForkV2Analysis, g: Grid, entrySec: Double, filter: Boolean, v3: Boolean = false): Int {
         val window = ENERGY_WINDOW_BEATS * g.beatSec
         val exit = cur.durationSec - g.barSec
         val out = energyShare(cur, exit - window, exit)
         val into = energyShare(next, entrySec, entrySec + window)
         val calm = !out.isNaN() && !into.isNaN() && out < CALM_ENERGY && into < CALM_ENERGY
-        val beats = AUTO_BEATS * (if (calm) 2 else 1)
+        // (rule 7: Automix v2's own blend only, never a filter mix; B's bar on its own grid)
+        val inBar = if (next.beatIntervalSec > 0) next.beatIntervalSec * 4 else 0.0
+        val long = v3 && !filter && inBar > 0 && next.introEndSec > 0 && next.introEndSec - entrySec >= LONG_INTRO_BARS * inBar - 1e-6
+        val beats = AUTO_BEATS * (if (calm) 2 else 1) * (if (long) 2 else 1)
         val cap = min(
-            min(beats * g.beatSec, if (filter) AUTO_FILTER_MAX_SEC else if (calm) AUTO_CALM_MAX_SEC else AUTO_MAX_SEC),
+            min(beats * g.beatSec, if (filter) AUTO_FILTER_MAX_SEC else if (long) (if (calm) LONG_CALM_MAX_SEC else LONG_MAX_SEC) else if (calm) AUTO_CALM_MAX_SEC else AUTO_MAX_SEC),
             if (next.durationSec > 0) next.durationSec * MAX_NEXT_SHARE else Double.POSITIVE_INFINITY,
         )
         for (b in AUTO_BAR_CHOICES) if (b * g.barSec <= cap + 1e-6) return b
@@ -342,7 +376,7 @@ object ForkV2Planner {
     }
 
     internal fun requestedBars(s: Settings, cur: ForkV2Analysis, next: ForkV2Analysis, g: Grid, entrySec: Double, filter: Boolean): Int =
-        if (s.bars <= 0) autoBars(cur, next, g, entrySec, filter) else s.bars
+        if (s.bars <= 0) autoBars(cur, next, g, entrySec, filter, s.version == 3) else s.bars
 
     /**
      * A length picked ([Settings.pinned]) in seconds of [a]: its bars on A's end grid, else on A's own tempo; NaN with no
@@ -498,6 +532,18 @@ object ForkV2Planner {
                 // the phone: Morphe's crossfade can't play a preset, our decks can
                 if (both) p.fallback = false
             }
+        }
+        // Auto's tools (versions.md "Auto's tools" rule 1, the extension's 8f31687): Automix v2's own plain blend, nothing
+        // of the editor picked but a length, dresses itself with the editor's tools where the pair fits them ([ForkV2Tools])
+        if (ForkV2Tools.own(s, from, to, ov, late) && ForkV2Tools.plainBlend(p)) {
+            val f = from!!.copy()
+            f.durationSec = durationSec
+            val cur = asOutgoing(f)
+            // (the spans as the planner read them: automix.js lyricSpans, carved by each song's mask)
+            val spans = Sung()
+            spans.out = ForkV2Sung.forPlanner(sung?.out, cur)
+            spans.`in` = ForkV2Sung.forPlanner(sung?.`in`, to!!)
+            ForkV2Tools.autoTools(p, cur, to, spans)?.let { ForkV2Tools.applyTools(p, ForkV2Tools.playable(it)) }
         }
         // each song's speed (spotify-mixes.md rule 10): A plays at its own from before the mix (a blend's outRate is
         // it), B at its own, through the mix and after it

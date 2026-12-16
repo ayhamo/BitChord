@@ -19,13 +19,22 @@ import kotlin.concurrent.Volatile
  * Kept in memory, the last [RECENT_MOVES]; empty at each app start, as the extension's list is at
  * each page load. The list is replaced, never changed in place, so a planner on another thread
  * reads a whole one.
+ *
+ * Since 2026-12-15 each mix heard also keeps its tools (versions.md "Auto's tools" rule 8, automix.js `recentTools`,
+ * `avoidedTool`, `heardLast`; [ForkV2Tools]): its lane move, its tail (`echoTail` or `reverbTail`), `looping`, `cue`, none
+ * for a mix without them. A tool heard on both of the last two mixes isn't picked for the next one, and among the lane
+ * moves that fit, one not heard on the last mix comes first. Kept beside its move in one entry, so the two lists never
+ * fall out of step.
  */
 object ForkV2Moves {
     const val RECENT_MOVES = 16
     private val EFFECT_MOVES = setOf("filter", "echo", "dropin", "muffle")
 
+    /** A mix heard: its move, and the tools it played ([ForkV2Planner.Plan.tools]; empty for none). */
+    private class Heard(val move: String, val tools: List<String>)
+
     @Volatile
-    private var recent: List<String> = emptyList()
+    private var recent: List<Heard> = emptyList()
 
     /** A plan's move (automix.js moveOf): its shape for a shaped blend, else its style. */
     fun moveOf(p: ForkV2Planner.Plan?): String? = when {
@@ -39,7 +48,7 @@ object ForkV2Moves {
     }
 
     /** The mix [p] was heard (it reached its real end). */
-    fun heard(p: ForkV2Planner.Plan?) = heardMove(moveOf(p))
+    fun heard(p: ForkV2Planner.Plan?) = heardMove(moveOf(p), p?.tools?.moves ?: emptyList())
 
     @Volatile
     private var endedFor: Any? = null
@@ -55,11 +64,11 @@ object ForkV2Moves {
     }
 
     /** The same for a loop mix, which has no blend plan of its own. */
-    fun heardLoop() = heardMove("loop")
+    fun heardLoop() = heardMove("loop", emptyList())
 
-    private fun heardMove(m: String?) {
+    private fun heardMove(m: String?, tools: List<String>) {
         if (m == null) return
-        val l = recent + m
+        val l = recent + Heard(m, tools.toList())
         recent = if (l.size > RECENT_MOVES) l.subList(l.size - RECENT_MOVES, l.size).toList() else l
     }
 
@@ -68,11 +77,24 @@ object ForkV2Moves {
         val l = recent
         val n = l.size
         if (n < 2) return null
-        val m = l[n - 1]
-        return if (m in EFFECT_MOVES && l[n - 2] == m) m else null
+        val m = l[n - 1].move
+        return if (m in EFFECT_MOVES && l[n - 2].move == m) m else null
     }
 
-    fun recentMoves(): List<String> = recent
+    fun recentMoves(): List<String> = recent.map { it.move }
+
+    /** Auto's tool [t] was heard on both of the last two mixes: not picked for the next one ("Auto's tools" rule 8). */
+    fun avoidedTool(t: String): Boolean {
+        val l = recent
+        val n = l.size
+        return n >= 2 && t in l[n - 1].tools && t in l[n - 2].tools
+    }
+
+    /** Auto's tool [t] was heard on the last mix: a lane move not heard then comes before it (rule 8). */
+    fun heardLast(t: String): Boolean = recent.lastOrNull()?.tools?.contains(t) == true
+
+    /** Each heard mix's tools, oldest first (automix.js recentTools). */
+    fun recentTools(): List<List<String>> = recent.map { it.tools }
 
     /** Tests: start empty. */
     fun clear() {

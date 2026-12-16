@@ -4,7 +4,9 @@ import com.music.bitchord.playback.smart.automixv2.ForkV2Analysis
 import com.music.bitchord.playback.smart.automixv2.ForkV2Automix
 import com.music.bitchord.playback.smart.automixv2.ForkV2Json
 import com.music.bitchord.playback.smart.automixv2.ForkV2MixOverride
+import com.music.bitchord.data.settings.AppSettings
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -51,5 +53,25 @@ class ForkV2RideTest {
         ForkV2Ride.reset() // the blend bailed
         assertTrue(ForkV2Ride.loopDue(t, 0f))
         ForkV2Ride.reset()
+    }
+
+    /**
+     * The mix is over at its window's end (editor.md §6 [all], the extension's a96f566 audit case): mixing inside the
+     * window; past it, while an effect tail rings and B is handed over, no "Mixing", no beat pulse, no overview mix.
+     * BitChord's own style (no Automix v2 plan) is left as upstream has it.
+     */
+    @Test
+    fun `the mix is over at its window's end, its tail unshown`() {
+        val t = ForkV2Automix.planBlend(8, "a", "b", song("a", 200.0), song("b", 180.0), 200.0, 60.0, null)
+        val blend = com.music.bitchord.data.settings.MixBlend(beatMs = 500f, beatAnchorNanos = 1L, playing = true)
+        AppSettings.smartMixInProgress.value = true
+        AppSettings.smartMixBlend.value = blend
+        assertFalse("mixing inside the window", ForkV2Ride.windowOver(t, 0.99f))
+        assertTrue(AppSettings.smartMixInProgress.value)
+        assertFalse("BitChord's style: as upstream", ForkV2Ride.windowOver(null, 1f))
+        assertTrue(AppSettings.smartMixInProgress.value)
+        assertTrue("past the window", ForkV2Ride.windowOver(t, 1f))
+        assertFalse("no \"Mixing\" past the window while a tail rings", AppSettings.smartMixInProgress.value)
+        assertNull("no beat pulse", AppSettings.smartMixBlend.value)
     }
 }

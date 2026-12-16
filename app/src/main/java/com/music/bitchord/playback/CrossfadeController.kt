@@ -2106,7 +2106,7 @@ class CrossfadeController(
         }
         AutoMixVisualFeed.advance(visualGeneration, visualTime, visualEnd)
         if (progress >= 1f) AutoMixVisualFeed.complete(visualGeneration)
-        publishBlend(out, player)
+        if (ForkV2Ride.windowOver(planInFlight?.forkV2, progress)) clearMixView() else publishBlend(out, player) // fork: an Automix v2 mix is over at its window's end, its effect tails unshown (editor.md §6; ForkV2Ride.windowOver)
         if (AppSettings.smartMixView.value != null) AppSettings.smartMixProgress.value = progress
         rideFilters(incomingAt, outgoingAt)
 

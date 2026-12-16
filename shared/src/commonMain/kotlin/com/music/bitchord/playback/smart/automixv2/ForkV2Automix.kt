@@ -223,6 +223,8 @@ object ForkV2Automix {
         if (k.none != null || !k.shift.isFinite() || p.mixInTrackTime + k.shift < 0) return p
         val q = p.copy()
         q.mixInTrackTime += k.shift
+        // (Auto's own cue to B's hook moves with it, versions.md "Auto's tools" rule 6; crossfade.js kickLockFor, 8f31687)
+        if (p.tools?.cue == true) q.cuesIn = p.cuesIn?.map { c -> c.copyOf().also { it[1] += k.shift } }?.toTypedArray()
         q.kick = k
         return q
     }

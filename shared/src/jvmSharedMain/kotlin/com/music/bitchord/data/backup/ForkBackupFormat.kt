@@ -96,6 +96,8 @@ object ForkBackupFormat {
         val plays: Int = 0,
         val last: Long = 0L,
         val days: Map<String, DayStats> = emptyMap(),
+        /** v1.11: a podcast episode, billed to its show in the stats (the phone's `ListeningStats` track). */
+        val podcast: Boolean = false,
     )
 
     @Serializable
