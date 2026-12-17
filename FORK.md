@@ -336,7 +336,7 @@ The earlier round (7cc53e21) had already brought `SettingsSheet.kt`, `SongAction
 | `data/canvas/CanvasRepository.kt` | `canvasFor()`: `NavidromeClips.canvasFor(song)` first; a Navidrome song is looked up without its album (a server album can be a collection, "Youtube Topic", whose name failed `matches()` for every right hit) |
 | `data/settings/AppSettings.kt` | `SongSort.REVERSED` ("Reverse order") after DEFAULT |
 | `data/lyrics/EmbeddedLyrics.kt` | `forUri()`: first two lines hand a Navidrome stream URL to `NavidromeLyrics` |
-| `data/AppUpdateChecker.kt` | `LATEST_RELEASE_URL` points at `ayhamo/BitChord`; the tag has `fork-` stripped before `v` |
+| `data/AppUpdateChecker.kt` | `RELEASE_REPOS` is `listOf("ayhamo/BitChord")` (upstream asks TeamBitChord's and kushagrasinghx's repos since v1.11.1); the tag has `fork-` stripped before `v` in `candidateFrom` |
 | `data/AppUpdateChecker.kt` `check` (build number, 2026-11-07) | `ForkAppBuild.offers(latest, ForkAppBuild.buildOf(notes), VERSION_NAME, FORK_BUILD, ::isNewer)` in place of `isNewer(latest, VERSION_NAME)`: a same-version rebuild is offered by its build number; the dialog, download, install and APK pick are upstream's |
 | `app/build.gradle.kts`, `tv/build.gradle.kts` (build number) | `BuildConfig.FORK_BUILD` from `-Pbitchord.build` (0 locally); the TV builds the phone's sources, so it needs the field too (its release builds stay 0) |
 | `ui/screens/SettingsSheet.kt` `version` | `+ ForkAppBuild.suffix` (" (build N)") on the version Settings shows |
@@ -751,6 +751,14 @@ TeamBitChord/BitChord-PC). Conflicts and behaviour clashes resolved:
 | PC: `ForkTopPicks.kt` | `TopPicks.build` now returns `TopPicks.Build`: its `picks` shown, its `affinity` and `recent` fed back from the stored row and saved with it, as the phone does |
 | `values-sv`, `values-fa` `strings.xml` | v1.11's new locales get the fork's three `paxsenix_api_key*` strings in English, as every other locale has them (`LocaleStringsTest`) |
 | `ForkBackupFormat.TrackEntry` + PC fixture `fork-phone-backup.json` | v1.11's `podcast` flag on a listening track, so the PC mirror reads and writes the phone's backup unchanged (`ForkBackupFormatTest`) |
+
+### Upstream v1.11.1 merge (2026-12-17)
+
+| File | Resolution |
+|---|---|
+| `AppUpdateChecker.kt` | Upstream's multi-repo `candidateFrom`/`newest`, with `RELEASE_REPOS` = the fork's repo only and `fork-` stripped from the tag |
+| `Http.kt` | Both: the fork's `forkInterceptor` and upstream's `ProcessLifetimeExecutor` dispatcher pool (a closed Ktor client no longer kills the shared dispatcher) |
+| `MainActivity.kt` | Ours, with upstream's new `Isolated { }` around the page area applied at upstream's indentation; the fork's lines are unchanged (141 changed lines against upstream, as before) |
 
 ### Lyrics rulebook: kept (where BitChord deliberately differs from spec/lyrics/lyrics.md)
 
