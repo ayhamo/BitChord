@@ -144,6 +144,7 @@ import com.music.bitchord.ui.haptics.Haptics
 import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.rememberIsForeground
+import com.music.bitchord.ui.forkLyricsOnScreen // fork
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -713,7 +714,7 @@ internal class LyricPlayhead(
 
 @Composable
 internal fun rememberLyricPlayhead(position: PlaybackPosition): LyricPlayhead {
-    val offset = PlayerSettings.lyricsOffsetMs.collectAsStateWithLifecycle()
+    val offset = forkCombinedLyricsOffset() // fork: the global and the song's offset (lyrics.md §3, ForkLyricsOffsets); was PlayerSettings.lyricsOffsetMs
     return remember(position, offset) { LyricPlayhead(position, offset) }
 }
 
@@ -738,15 +739,17 @@ private fun rememberLyricClock(
     playhead: LyricPlayhead,
     isPlaying: Boolean,
     active: Boolean = true,
+    forkDrawAhead: Boolean = false, // fork: the panel draws ahead of the sound (lyrics.md §1.5, ForkLyricsDrawAhead)
 ): MutableLongState {
     val clock = remember(trackKey) {
         mutableLongStateOf(Snapshot.withoutReadObservation { playhead.positionMs })
     }
     val engine = remember(trackKey) { LyricClock(clock.longValue) }
+    val forkAhead = remember(trackKey) { ForkLyricsDrawAhead() } // fork
 
     // Observe transport state with the reading, not the lifetime of a paused composition branch.
     // Includes stopped seeks/offset changes even when the reported position itself is unchanged.
-    val foreground = rememberIsForeground()
+    val foreground = forkLyricsOnScreen(rememberIsForeground()) // fork: the PC may keep this running unfocused (ForkLyricsOnScreen)
     LaunchedEffect(engine, playhead, isPlaying, active, foreground) {
         snapshotFlow { playhead.reading(isPlaying) }.collect { reading ->
             engine.observe(reading, nanosToMs(System.nanoTime()), active && foreground)?.let {
@@ -778,7 +781,7 @@ private fun rememberLyricClock(
                 // two are seconds apart and the real clock is used instead.
                 val system = System.nanoTime()
                 val now = if (abs(system - frameNanos) < SAME_CLOCK_NANOS) frameNanos else system
-                clock.longValue = engine.frame(nanosToMs(now), playhead.reading(isPlaying))
+                clock.longValue = playhead.reading(isPlaying).let { r -> engine.frame(nanosToMs(now), r).let { if (forkDrawAhead) forkAhead.at(nanosToMs(now), it, r.isPlaying) else it } } // fork: + the draw-ahead lead; was engine.frame(nanosToMs(now), playhead.reading(isPlaying))
             }
         }
     }
@@ -1606,7 +1609,7 @@ internal fun LyricsTranslationMotion(
     content: @Composable (State<Float>?) -> Unit,
 ) {
     val progress = remember { Animatable(1f) }
-    val foreground = rememberIsForeground()
+    val foreground = forkLyricsOnScreen(rememberIsForeground()) // fork: as the lyric clock (ForkLyricsOnScreen)
     // Reopening the panel or returning from the background must not replay a
     // previous toggle. A new toggle cancels the previous effect automatically.
     var consumedTrigger by remember { mutableIntStateOf(trigger) }
@@ -1829,21 +1832,24 @@ internal fun LyricsPanel(
     centerFocus: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val (lines, subLines) = forkMainAndSub(lines, subLines) // fork: "Romanized as main" (lyrics.md §9.2, ForkLyricsView)
+    val forkView = rememberForkLyricsView() // fork: the lyrics settings the panel reads (ForkLyricsView)
     val panelPlaying = isPlaying && active
-    val clock = rememberLyricClock(trackKey, playhead, isPlaying, active)
+    val clock = rememberLyricClock(trackKey, playhead, isPlaying, active, forkDrawAhead = true) // fork: drawn ahead (lyrics.md §1.5)
     val subReveal = rememberSubLyricsReveal(subLines, trackKey)
 
     val isSynced = remember(lines) { lines.any { it.timeMs > 0L } }
     // Only a song that actually names a second voice is laid out as one. A
     // single-voice song has every line on the left already, so splitting the
     // panel into lanes for it would just be a narrower panel.
-    val duet = remember(lines) { lines.any { it.alignment == LyricAlignment.End } }
+    val duet = remember(lines) { lines.any { it.alignment == LyricAlignment.End } } && forkView.sides // fork: + the sides setting (lyrics.md §5.2)
 
     val activeRows by remember(lines, isSynced) {
         derivedStateOf {
-            if (!isSynced) emptyList() else activeLyricRows(lines, clock.longValue)
+            if (!isSynced) emptyList() else forkPanelActiveRows(lines, clock.longValue) // fork: the early highlight (lyrics.md §2.1-2.2, §6.2); was activeLyricRows
         }
     }
+    val forkFinishing by remember(lines, isSynced) { derivedStateOf { if (!isSynced) emptyList() else forkFinishingRows(lines, clock.longValue, activeRows) } } // fork: the outgoing line stays lit until its last word ends (lyrics.md §2.3, ForkLyricsRules.finishingRows)
     // The uppermost unfinished vocal owns the scroll anchor until its end,
     // even as later rows begin their own independent highlight animations.
     val scrollLine = activeRows.firstOrNull() ?: -1
@@ -1860,7 +1866,7 @@ internal fun LyricsPanel(
                 -1
             } else {
                 val now = clock.longValue
-                activeLyricRows(lines, now + scrollLead(lines, now)).firstOrNull() ?: -1
+                activeLyricRows(lines, now + forkScrollLead(scrollLead(lines, now))).firstOrNull() ?: -1 // fork: no scroll lead with "real timing" (lyrics.md §2.6)
             }
         }
     }
@@ -1879,8 +1885,12 @@ internal fun LyricsPanel(
     }
     val keepScroll = remember(listState) { keepScrollInList(listState) }
     var browsingByDrag by remember { mutableStateOf(false) }
+    val onSeekToLine: (Long) -> Unit = { browsingByDrag = false; onSeekToLine(it) } // fork: a tap on a line follows again (lyrics.md §4.3)
+    LaunchedEffect(active) { if (active) browsingByDrag = false } // fork: shown again, the panel follows again (lyrics.md §4.3)
+    val forkFollowStop = rememberForkFollowStop { browsingByDrag = true } // fork: a wheel or trackpad scroll stops following too (lyrics.md §4.2)
     // While picking lines, the panel must not auto-scroll — the reader needs
     // the list to stay put so they can tap the lines they want.
+    val forkHold = remember { ForkLyricsHold() } // fork: a line under a finger holds the panel too
     val browsing = browsingByDrag || picking
     val onBottomHalfTap: () -> Unit = {
         // A pick has the whole panel to itself: the controls that a tap down
@@ -1937,14 +1947,14 @@ internal fun LyricsPanel(
     // Paused, there is no song to follow back to, so a hand scroll should sit
     // wherever it was left rather than snapping back on these timers.
     LaunchedEffect(browsingByDrag, activeOnScreen, listState.isScrollInProgress, panelPlaying) {
-        if (panelPlaying && browsingByDrag && activeOnScreen && !listState.isScrollInProgress) {
+        if (FORK_FOLLOW_TIMERS && panelPlaying && browsingByDrag && activeOnScreen && !listState.isScrollInProgress) { // fork: no timer brings following back (lyrics.md §4.3)
             delay(600)
             browsingByDrag = false
         }
     }
 
     LaunchedEffect(browsingByDrag, listState.isScrollInProgress, panelPlaying) {
-        if (panelPlaying && browsingByDrag && !listState.isScrollInProgress) {
+        if (FORK_FOLLOW_TIMERS && panelPlaying && browsingByDrag && !listState.isScrollInProgress) { // fork: no timer brings following back (lyrics.md §4.3)
             delay(5_000)
             browsingByDrag = false
         }
@@ -1990,8 +2000,8 @@ internal fun LyricsPanel(
     // browse on their own terms.
     // A newer line replaces an unfinished automatic scroll. Only a user's
     // browsing gesture should suspend following, not our own animation.
-    LaunchedEffect(focusLine, browsing, controlsOpen, active) {
-        if (active && isSynced && !browsing &&
+    LaunchedEffect(focusLine, browsing, forkHold.held, controlsOpen, active, forkView.autoScroll) { // fork: + forkHold.held, + the auto-scroll setting (lyrics.md §4.1)
+        if (active && isSynced && !browsing && !forkHold.held && forkView.autoScroll && // fork: `!forkHold.held &&`, only the follow pauses (not the blur, dimming or sweep `browsing` also drives); `forkView.autoScroll &&` (lyrics.md §4.1)
             focusLine >= 0 && focusLine in lines.indices
         ) {
             // Centred, the top padding is half the viewport, and it only exists
@@ -2000,6 +2010,11 @@ internal fun LyricsPanel(
             snapshotFlow { listState.layoutInfo }.first {
                 it.viewportSize.height > 0 && (!centered || it.beforeContentPadding > 0)
             }
+            // fork (Desktop Revived 2961b748): the first placement waits one frame. The wait above
+            // can be woken by the LazyColumn's own measure (layoutInfo is written there), and
+            // scrolling from inside that measure is lost or centres off a stale row size. Only the
+            // first placement: a hand-over to the next line starts on an already measured list.
+            if (!placed) withFrameNanos { } // fork
             // Keep the same anchor whether the playback controls are visible or hidden.
             val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == focusLine }
             when {
@@ -2019,7 +2034,7 @@ internal fun LyricsPanel(
                 // given the run-up's own duration and curve instead of the
                 // list's default spring.
                 visible != null -> {
-                    val span = scrollLead(lines, clock.longValue).toInt()
+                    val span = forkScrollSpan(scrollLead(lines, clock.longValue)).toInt() // fork: at most 450 ms (lyrics.md §2.5)
                     val distance = (visible.offset - focusOffset(visible.size)).toFloat()
                     run = ScrollRun(run.id + 1, distance, span)
                     // The same curve the rows catch up on. Two different
@@ -2071,10 +2086,12 @@ internal fun LyricsPanel(
         return
     }
 
+    ForkLyricsFollowBox(modifier, showButton = browsingByDrag && !picking && isSynced && forkView.autoScroll, onFollow = { browsingByDrag = false }) { forkFill -> // fork: the "Follow lyrics" button (lyrics.md §4.3)
     LazyColumn(
         state = listState,
-        modifier = modifier
+        modifier = forkFill // fork: the follow box takes the caller's modifier; was modifier
             .bleedHorizontally(PLAYER_GUTTER)
+            .nestedScroll(forkFollowStop) // fork: a wheel or trackpad stops following (lyrics.md §4.2)
             .nestedScroll(controlsOnScroll)
             .nestedScroll(keepScroll)
             // Browsing leaves taps to each lyric row's seek action throughout
@@ -2082,17 +2099,17 @@ internal fun LyricsPanel(
             // below takes taps at the initial pass, so while a pick is open it
             // would swallow every choice before the row ever saw it.
             .revealLyricsControlsOnTap(!controlsOpen && !picking, onBottomHalfTap)
-            .fadingEdges(),
+            .then(if (LocalForkLyricsChrome.current != null) Modifier else Modifier.fadingEdges()), // fork: was .fadingEdges(); the PC's lyric frame draws its own edges (ForkWideLyrics.kt)
         // Each row carries GLOW_ROOM of its own inset for the halo, so the
         // list hands that much back — otherwise the lines would sit a glow's
         // width further apart and further in than they used to.
         // Centred, half the viewport above the first line, so that it too can
         // be brought to the middle.
         contentPadding = PaddingValues(
-            top = if (centered) {
+            top = if (centered && LocalForkLyricsChrome.current == null) { // fork: `&& ...`, on the PC's wide player early lines start at the top (Revived 8bea6e29)
                 with(LocalDensity.current) { viewportHeight.toDp() } * 0.5f
             } else {
-                40.dp - GLOW_ROOM
+                forkLyricListTop(40.dp - GLOW_ROOM) // fork: was 40.dp - GLOW_ROOM; on the PC's lyric pane the first lines start under its title header (ForkWideLyrics.kt)
             },
             bottom = with(LocalDensity.current) { viewportHeight.toDp() } * 0.8f,
             start = PLAYER_GUTTER - GLOW_ROOM,
@@ -2141,7 +2158,7 @@ internal fun LyricsPanel(
             // read as dim while it was still being sung.
             val offset = if (scrollLine < 0) 0 else index - scrollLine
             val distance = abs(offset)
-            val isActive = isSynced && index in activeRows
+            val isActive = isSynced && (index in activeRows || index in forkFinishing) // fork: `|| index in forkFinishing` (lyrics.md §2.3)
             // Symmetric either side of the playing line, and shallow: the two
             // rows around it stay readable so you can follow back over what was
             // just sung as well as ahead, and everything past that recedes to
@@ -2173,7 +2190,7 @@ internal fun LyricsPanel(
                 // dots lighting in turn across the interlude, so a long one
                 // reads as time running down instead of a symbol parked on
                 // screen waiting for the singing to come back.
-                val until = lines.getOrNull(index + 1)?.timeMs ?: line.endMs
+                val until = line.sungUntilMs ?: lines.getOrNull(index + 1)?.timeMs ?: line.endMs // fork: the rule's gap end first (lyrics.md §6.1)
                 // How far through the break the song is, held at 0 before it and
                 // 1 after: the dots read the clock only while it is running, so
                 // a break that is not playing never redraws — see SweptLyricLine.
@@ -2255,17 +2272,18 @@ internal fun LyricsPanel(
                 }
             } else {
                 val alignEnd = duet && line.alignment == LyricAlignment.End
+                val forkCentre = forkView.centred(line) // fork: a group's line is centred (lyrics.md §5.2)
                 val style = if (isSynced) {
                     MaterialTheme.typography.headlineLarge.copy(
-                        fontSize = 34.sp,
-                        lineHeight = 41.sp,
+                        fontSize = forkView.fontSize, // fork: the text size setting (lyrics.md §8.1); was 34.sp
+                        lineHeight = forkView.lineHeight, // fork: the line spacing setting (lyrics.md §8.2); was 41.sp
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                     )
                 } else {
                     MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = 30.sp,
-                        lineHeight = 38.sp,
+                        fontSize = forkView.plainFontSize, // fork: scaled with the text size (lyrics.md §8); was 30.sp
+                        lineHeight = forkView.plainLineHeight, // fork: was 38.sp
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                     )
@@ -2281,13 +2299,14 @@ internal fun LyricsPanel(
                 // Behind the panel's focus, so the words close up to full
                 // brightness as it leaves rather than when the last syllable
                 // lands — the dim, the blur and the movement together.
-                val sung = offset < 0
+                val sung = offset < 0 && !isActive // fork: `&& !isActive`, a finishing line keeps sweeping (lyrics.md §2.3)
                 // Rows behind the one being scrolled to are the ones that
                 // fan out; the ones it is moving away from arrive together.
                 val behind = if (run.delta >= 0f) index - focusLine else focusLine - index
                 val staggerDelay = behind.coerceIn(0, STAGGER_STEPS) *
                     STAGGER_FRACTION * run.durationMs
                 val interaction = remember { MutableInteractionSource() }
+                forkHold.Track(interaction) // fork
                 val pressed by interaction.collectIsPressedAsState()
                 val scale by animateFloatAsState(
                     targetValue = when {
@@ -2319,12 +2338,12 @@ internal fun LyricsPanel(
                     // it is actually written from.
                     .padding(
                         start = if (duet && alignEnd) DUET_LANE else 0.dp,
-                        end = if (duet && !alignEnd) DUET_LANE else 0.dp,
+                        end = if (duet && !alignEnd && !forkCentre) DUET_LANE else 0.dp, // fork: `&& !forkCentre`, no lane on a centred line
                     )
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
-                        transformOrigin = TransformOrigin(if (alignEnd) 1f else 0f, 0.5f)
+                        transformOrigin = TransformOrigin(if (alignEnd) 1f else if (forkCentre) 0.5f else 0f, 0.5f) // fork: + a centred line
                         alpha = lineAlpha
                         // Held back against the list's own movement: the list
                         // has already taken this row part of the way, so giving
@@ -2404,8 +2423,8 @@ internal fun LyricsPanel(
                 // seeks to the same place.
                 val sub = subReveal.lines?.getOrNull(index)
                 val subStyle = style.copy(
-                    fontSize = SUB_LYRIC_FONT_SIZE,
-                    lineHeight = SUB_LYRIC_LINE_HEIGHT,
+                    fontSize = forkView.subFontSize, // fork: 0.64 of the line (lyrics.md §9.2, §10.3); was SUB_LYRIC_FONT_SIZE
+                    lineHeight = forkView.subLineHeight, // fork: was SUB_LYRIC_LINE_HEIGHT
                     fontWeight = FontWeight.Bold,
                 )
                 // The answering voice is only on screen while it is being sung,
@@ -2456,7 +2475,7 @@ internal fun LyricsPanel(
                     PanelVoice(
                         line = line,
                         clock = clock,
-                        style = voiceStyle(style, line.text, alignEnd, duet),
+                        style = voiceStyle(style, line.text, alignEnd, duet).forkCentre(forkCentre), // fork: + centred
                         isActive = isActive,
                         sung = sung,
                         synced = isSynced,
@@ -2466,7 +2485,7 @@ internal fun LyricsPanel(
                         room = GLOW_ROOM,
                         alignEnd = alignEnd,
                         laneLocked = duet,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().forkCentreIn(forkCentre), // fork: + centred
                     )
                     // A line the service handed back unchanged ("falling
                     // down" in a Korean song) gets no second copy of itself.
@@ -2474,7 +2493,7 @@ internal fun LyricsPanel(
                         PanelVoice(
                             line = subLine,
                             clock = clock,
-                            style = voiceStyle(subStyle, subLine.text, alignEnd, laneLocked = true),
+                            style = voiceStyle(subStyle, subLine.text, alignEnd, laneLocked = true).forkCentre(forkCentre), // fork: + centred
                             isActive = isActive,
                             sung = sung,
                             synced = isSynced,
@@ -2491,13 +2510,13 @@ internal fun LyricsPanel(
                                 if (isSynced) abs(index - focusLine) <= 1 else index < 4
                             },
                             modifier = Modifier
-                                .fillMaxWidth()
+                                .fillMaxWidth().forkCentreIn(forkCentre) // fork: + centred
                                 .revealBelow(subReveal.progress)
                                 // Tucked up into the lead's glow inset so the
                                 // pair reads as one line in two scripts.
                                 .padding(start = GLOW_ROOM, end = GLOW_ROOM, bottom = GLOW_ROOM)
                                 .offset(y = -SUB_LYRIC_TUCK)
-                                .graphicsLayer { alpha = SUB_LYRIC_ALPHA },
+                                .graphicsLayer { alpha = forkView.subAlpha(subReveal.lines, isActive) }, // fork: romanized 0.8, translated 0.7 / 0.3 (lyrics.md §9.2, §10.3); was SUB_LYRIC_ALPHA
                         )
                     }
                     line.background?.let { backing ->
@@ -2510,9 +2529,9 @@ internal fun LyricsPanel(
                                 line = backing.withoutBracketPunctuation(),
                                 clock = clock,
                                 style = voiceStyle(style.copy(
-                                    fontSize = BACKING_FONT_SIZE,
-                                    lineHeight = BACKING_LINE_HEIGHT,
-                                ), backing.text, alignEnd, duet),
+                                    fontSize = forkView.backingFontSize, // fork: scaled with the text size (lyrics.md §8); was BACKING_FONT_SIZE
+                                    lineHeight = forkView.backingLineHeight, // fork: was BACKING_LINE_HEIGHT
+                                ), backing.text, alignEnd, duet).forkCentre(forkCentre), // fork: + centred
                                 isActive = isActive,
                                 sung = sung,
                                 synced = isSynced,
@@ -2527,7 +2546,7 @@ internal fun LyricsPanel(
                                 laneLocked = duet,
                                 rise = false,
                                 modifier = Modifier
-                                    .fillMaxWidth()
+                                    .fillMaxWidth().forkCentreIn(forkCentre) // fork: + centred
                                     // No top inset: the lead's own bottom room is
                                     // the gap, which leaves the two voices closer
                                     // to each other than to the rows either side.
@@ -2568,6 +2587,7 @@ internal fun LyricsPanel(
             }
         }
     }
+    } // fork: ForkLyricsFollowBox
 }
 
 /**
@@ -3376,7 +3396,7 @@ internal fun rememberLyricsTranslation(
                         )
                     ) {
                         is LyricsRomanizationResult.Romanized -> {
-                            romanizationState = LyricsTranslationUiState.Ready(result.lines)
+                            romanizationState = LyricsTranslationUiState.Ready(forkRomanized(source, result.lines)) // fork: only the languages switched on (lyrics.md §9.1); was result.lines
                             lyricsDisplayMode = LyricsDisplayMode.Romanized
                             translationTransition++
                             haptics.play(Haptic.ToggleOn)

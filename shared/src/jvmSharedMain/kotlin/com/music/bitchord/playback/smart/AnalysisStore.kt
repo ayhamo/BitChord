@@ -91,6 +91,9 @@ class AnalysisStore(
             // way, and a wrong beat grid is worse than none — so it is dropped
             // and re-earned rather than migrated.
             require(stored.version == SCHEMA_VERSION) { "schema ${stored.version}" }
+            require(ForkBeatSpans.kept(stored.forkBeatSpans, stored.headBeats != null, stored.tailBeats != null, stored.duration)) { "beats from the model windows, or a beat window empty (fork ${stored.forkBeatSpans})" } // fork: re-earned with ForkBeatSpans (version 1 kept with both beat windows)
+            require(!com.music.bitchord.playback.smart.automixv2.ForkAppleAnalysisStore.staleAnalysis(trackId)) { "made by an older Apple analysis (apple-analysis.md 5.8)" } // fork: Apple-made analyses redone once under +apple2
+            require(stored.forkKeyStrength == ForkKeyStrength.VERSION) { "key confidence as a score gap (fork ${stored.forkKeyStrength})" } // fork: re-earned with r (ForkKeyStrength)
             stored.toAnalysis(trackId)
         }
             .onFailure {
@@ -203,6 +206,9 @@ class AnalysisStore(
         val tailBeats: StoredBeats? = null,
         val vocalWindows: List<StoredCurve> = emptyList(),
         val levelWindows: List<StoredCurve> = emptyList(),
+        val forkKeyText: Boolean = false, // fork: saved since the analyser's ♯/♭ reach Kotlin whole (analysis_jni.cpp AppendString)
+        val forkBeatSpans: Int = 0, // fork: ForkBeatSpans.VERSION the beats were tracked with; 0: the model windows' seamed beats
+        val forkKeyStrength: Int = 0, // fork: ForkKeyStrength.VERSION of keyConfidence; 0: the native score gap
     ) {
         fun toAnalysis(trackId: String) = TrackAnalysis(
             status = TrackAnalysis.STATUS_READY,
@@ -214,8 +220,8 @@ class AnalysisStore(
             firstBeat = firstBeat,
             downbeats = downbeats,
             phraseBoundaries = phraseBoundaries,
-            key = key,
-            keyConfidence = keyConfidence,
+            key = if (forkKeyText) key else "", // fork: was key; saved before the ♯/♭ fix, unknown rather than wrong
+            keyConfidence = if (forkKeyText) keyConfidence else 0.0, // fork: was keyConfidence
             audibleStartTime = audibleStartTime,
             pickupTime = pickupTime,
             introEndTime = introEndTime,
@@ -246,6 +252,9 @@ class AnalysisStore(
                 phraseBoundaries = analysis.phraseBoundaries.map(::round),
                 key = analysis.key,
                 keyConfidence = analysis.keyConfidence,
+                forkKeyText = true, // fork
+                forkBeatSpans = ForkBeatSpans.VERSION, // fork
+                forkKeyStrength = ForkKeyStrength.VERSION, // fork
                 audibleStartTime = analysis.audibleStartTime,
                 pickupTime = analysis.pickupTime,
                 introEndTime = analysis.introEndTime,

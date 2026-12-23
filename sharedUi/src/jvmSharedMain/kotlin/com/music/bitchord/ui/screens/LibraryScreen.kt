@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed // fork
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -55,6 +56,8 @@ import com.music.bitchord.data.settings.LibrarySort
 import com.music.bitchord.ui.AppUi
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.components.LIBRARY_GRID_SPACING
+import com.music.bitchord.ui.components.forkRowMax
+import com.music.bitchord.ui.components.forkPcLinkClick // fork: ForkPcLook.kt
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.PullToRefresh
@@ -136,7 +139,7 @@ fun LibraryScreen(
                 item {
                     Text(
                         text = stringResource(Res.string.library),
-                        style = MaterialTheme.typography.displayLarge,
+                        style = com.music.bitchord.ui.components.forkPcPageTitle(MaterialTheme.typography.displayLarge), // fork: Revived's heading size on the PC (ForkPcLook.kt)
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
                     )
@@ -157,6 +160,7 @@ fun LibraryScreen(
                     )
                 }
             }
+            item(key = "shelf:navidrome-playlists") { ForkLibraryPlaylistsRow(onShelfItemClick, onShowAll) } // fork
             if (!signedIn) {
                 item(key = "shelf:$PLAYLISTS") {
                     val emptyPlaylists = HomeShelf(PLAYLISTS, emptyList())
@@ -249,7 +253,7 @@ private fun LibraryLinkList(links: List<LibraryLink>, onClick: (ShelfItem) -> Un
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 54.dp)
-                    .clickable { onClick(link.item) }
+                    .forkPcLinkClick { onClick(link.item) } // fork: was .clickable; Revived's hover fill, no ripple, on the PC (ForkPcLook.kt)
                     .padding(horizontal = PAGE_GUTTER),
             ) {
                 if (link.logo != null) {
@@ -314,6 +318,7 @@ private fun PlaylistShelf(
     onShowAll: () -> Unit,
     pinnedPlaylists: List<String> = emptyList(),
 ) {
+    if (com.music.bitchord.ui.components.LocalForkPcLook.current) return ForkPcPlaylistShelf(shelf, onItemClick, onItemLongPress, onNewPlaylist, onImportSpotifyPlaylist, onShowAll, pinnedPlaylists) // fork: Revived's 112 dp scrolling row on the PC (ForkLibraryPlaylistRow.kt)
     val creationCards: @Composable () -> Unit = {
         Row(horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING)) {
             NewShelfCard(
@@ -370,14 +375,15 @@ internal fun LibraryGridShelf(
     trailingCard: (@Composable () -> Unit)? = null,
     pinnedPlaylists: List<String> = emptyList(),
 ) {
+    val maxItems = forkRowMax(LIBRARY_ROW_MAX_ITEMS, LIBRARY_GRID_SPACING) // fork: the cap follows the window's width
     val extraCount = (if (leadingCard != null) 1 else 0) + (if (trailingCard != null) 1 else 0)
-    val visibleItems = shelf.items.take((LIBRARY_ROW_MAX_ITEMS - extraCount).coerceAtLeast(0))
+    val visibleItems = shelf.items.take((maxItems - extraCount) /* fork: was LIBRARY_ROW_MAX_ITEMS */.coerceAtLeast(0))
     val cardKeys = remember(visibleItems) { shelfCardKeys(visibleItems) }
     Column(Modifier.padding(bottom = 26.dp)) {
         SectionHeader(
-            title = shelf.title,
+            title = forkLibraryShelfTitle(shelf.title), // fork: YouTube's shelf reads "YouTube playlists"
             subtitle = shelf.subtitle,
-            onShowAll = onShowAll.takeIf { shelf.items.size + extraCount > LIBRARY_ROW_MAX_ITEMS },
+            onShowAll = onShowAll.takeIf { shelf.items.size + extraCount > maxItems } // fork: was LIBRARY_ROW_MAX_ITEMS,
         )
         ShelfRow(
             contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
@@ -460,7 +466,11 @@ fun LibraryGridPage(
                     )
                 }
             }
-            items(sortedShelf.items, key = { it.browseId ?: it.title }) { item ->
+            val forkKeys = forkShelfKeys(sortedShelf.items) // fork: unique keys (ForkLibraryPlaylists.kt)
+            itemsIndexed(
+                sortedShelf.items,
+                key = { index, _ -> forkKeys[index] }, // fork: was { it.browseId ?: it.title }, which repeated
+            ) { _, item ->
                 ShelfCard(
                     item = item,
                     onClick = { onItemClick(item) },

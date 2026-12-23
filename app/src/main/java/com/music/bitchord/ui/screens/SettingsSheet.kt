@@ -439,7 +439,7 @@ fun SettingsScreen(
     val version = remember(context) {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "1.0"
+        }.getOrNull()?.plus(com.music.bitchord.fork.ForkAppBuild.suffix) ?: "1.0" // fork: + " (build N)"
     }
 
     // Made fresh on every pass rather than remembered: it tallies the rows
@@ -533,7 +533,6 @@ fun SettingsScreen(
                     ConnectSettingsRow(onClick = onConnect)
                 }
             }
-
             // The row that used to sit at the top of this group was called
             // "Lossless / HQ Audio" and toggled `SourceRegistry.setModuleEnabled` —
             // it switched the *module source* on and off, not lossless. Sources
@@ -774,7 +773,7 @@ fun SettingsScreen(
                     )
                 }
             }
-            if (bitPerfectMode == BitPerfectMode.USB_DIRECT) {
+            forkDisabledWhen(bitPerfectMode != BitPerfectMode.USB_DIRECT) { // fork: greyed, not hidden, outside direct USB
                 val fixedVolumeTitle = stringResource(R.string.usb_allow_fixed_volume)
                 row(fixedVolumeTitle, "volume", "usb", "dac", divided = false) {
                     SettingsSubRow(
@@ -787,7 +786,7 @@ fun SettingsScreen(
                     )
                 }
             }
-            if (bitPerfectMode != BitPerfectMode.OFF && bitPerfectMode.isSupported) {
+            forkDisabledWhen(bitPerfectMode == BitPerfectMode.OFF || !bitPerfectMode.isSupported) { // fork: greyed, not hidden, while bit-perfect is off
                 val convertTitle = stringResource(R.string.convert_for_limited_dac)
                 row(convertTitle, "convert", "resample", "usb", "dac", "bitperfect", divided = false) {
                     SettingsSubRow(
@@ -828,7 +827,7 @@ fun SettingsScreen(
             // Automix decides its own length from each pair of tracks —
             // tempo, key, structure — so it replaces the manual slider rather
             // than needing it set to anything first.
-            if (!smartFade) {
+            forkDisabledWhen(smartFade && !bitPerfectReady) { // fork: greyed at its value while Automix is on, not hidden (BypassedByBitPerfect dims it already while bit-perfect is ready)
                 val crossfadeTitle = stringResource(R.string.crossfade)
                 row(crossfadeTitle, "fade", "gapless") {
                     BypassedByBitPerfect(bitPerfectReady) {
@@ -845,12 +844,13 @@ fun SettingsScreen(
                     }
                 }
             }
+            forkCrossfadeOnSkipRow(crossfade > 0 || smartFade) // fork
             val automixTitle = stringResource(R.string.automix)
             val artTransitionTitle = stringResource(R.string.automix_art_transition)
             val miniArtTransitionTitle = stringResource(R.string.automix_mini_art_transition)
             row(
                 automixTitle, "crossfade", "smart fade", "mix", "beta",
-                artTransitionTitle.takeIf { smartFade }, miniArtTransitionTitle.takeIf { smartFade },
+                artTransitionTitle, miniArtTransitionTitle, // fork: always found, as the rows are always shown (was .takeIf { smartFade })
             ) {
                 BypassedByBitPerfect(bitPerfectReady) {
                     SettingsRow(
@@ -868,7 +868,7 @@ fun SettingsScreen(
                         },
                         onClick = { AppSettings.setSmartFadeEnabled(!smartFade) },
                     )
-                    if (smartFade) {
+                    ForkDisabledWhen(!smartFade) { // fork: greyed, not hidden, while Automix is off (was if (smartFade) {)
                         val artwork by AppSettings.autoMixArtwork.collectAsStateWithLifecycle()
                         SettingsSubRow(
                             title = artTransitionTitle,
@@ -970,6 +970,7 @@ fun SettingsScreen(
                     )
                 }
             }
+            forkAutomixStyleRow(smartFade && !bitPerfectReady) // fork
             val automixPerformanceTitle = stringResource(R.string.automix_performance)
             row(automixPerformanceTitle, "cpu", "battery") {
                 BypassedByBitPerfect(bitPerfectReady) {
@@ -1240,6 +1241,7 @@ fun SettingsScreen(
                     modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
                 )
             }
+            forkSystemBarsRow() // fork: "Hide system bars", after Theme
             val fontTitle = stringResource(R.string.font)
             row(fontTitle, "typeface", "sf pro", "legacy") {
                 SettingsRow(
@@ -1322,7 +1324,7 @@ fun SettingsScreen(
             // while Liquid Glass is on: they qualify the glass rather than standing
             // on their own. Progressive Blur has its own switch because it costs
             // frames of its own. Reduce dynamic blur turns it off.
-            if (liquidGlass && liquidGlassSupported) {
+            forkDisabledWhen(!(liquidGlass && liquidGlassSupported)) { // fork: greyed, not hidden, while Liquid Glass is off
                 val glassPerformanceTitle = stringResource(R.string.glass_performance)
                 row(glassPerformanceTitle, "glass", "performance", "refraction", "frosted", "lag", divided = false) {
                     SettingsSubRow(
@@ -1345,7 +1347,7 @@ fun SettingsScreen(
             // the sleeve either way. A docked pane is a phone's width, so it does
             // honour it — see [fullBleedArtworkAvailable].
             if (fullBleedArtworkAvailable(windowWidth)) {
-                val fullScreenCoverArtTitle = stringResource(R.string.full_screen_cover_art)
+                val fullScreenCoverArtTitle = stringResource(R.string.fork_fullscreen_cover_art) // fork: the name the player menu uses
                 row(fullScreenCoverArtTitle, "artwork", "player") {
                     SettingsRow(
                         icon = SfIcons.Fullscreen,
@@ -1392,6 +1394,7 @@ fun SettingsScreen(
                     onClick = { AppSettings.setFullBleedDetailArtwork(!fullBleedDetailArtwork) },
                 )
             }
+            forkCoverFadeRow() // fork: "Cover fade" (ForkCoverFade)
             val showTotalDurationTitle = stringResource(R.string.show_total_duration)
             row(showTotalDurationTitle, "seek bar", "remaining time", "duration", "song length") {
                 SettingsRow(
@@ -1439,6 +1442,7 @@ fun SettingsScreen(
                     onClick = { AppSettings.setAnimatedCanvas(!animatedCanvas) },
                 )
             }
+            forkCanvasRows(animatedCanvas) // fork
             val disableArtistVideoTitle = stringResource(R.string.disable_artist_video)
             row(disableArtistVideoTitle, "artist", "video", "motion") {
                 SettingsRow(
@@ -1459,7 +1463,7 @@ fun SettingsScreen(
             // is off. Defaults to off: a clip loops for as long as its track
             // plays, so on cellular this is not a one-time video cost but
             // that cost repeated on every loop — see AppSettings.canvasOverCellular.
-            if (animatedCanvas) {
+            forkDisabledWhen(!animatedCanvas) { // fork: greyed, not hidden, while Animated cover art is off
                 val coverCellularTitle = stringResource(R.string.animated_cover_cellular)
                 row(coverCellularTitle, "canvas", "cellular", divided = false) {
                     SettingsSubRow(
@@ -1506,7 +1510,7 @@ fun SettingsScreen(
                     onClick = { AppSettings.setSignatureApiEnabled(!signatureApiEnabled) },
                 )
             }
-            if (signatureApiEnabled) {
+            forkDisabledWhen(!signatureApiEnabled) { // fork: greyed, not hidden, while signatures are off
                 val signatureUrlTitle = stringResource(R.string.artist_signatures_url)
                 row(signatureUrlTitle, "signature", "api", "url", divided = false) {
                     Row(
@@ -1541,7 +1545,7 @@ fun SettingsScreen(
                 if (!hide && !syncedLyrics) AppSettings.setSyncedLyrics(true)
             }
             val hideLyricsTitle = stringResource(R.string.hide_lyrics_preview)
-            row(hideLyricsTitle, "lyrics", "hide", "preview", "synced", "translation", "lrclib") {
+            row(hideLyricsTitle, "lyrics", "hide", "preview", "synced", "translation", "lrclib", "musixmatch") {
                 SettingsRow(
                     icon = SfIcons.VisibilityOff,
                     title = hideLyricsTitle,
@@ -1558,7 +1562,7 @@ fun SettingsScreen(
             // Nothing to choose between while the feature is off, and the
             // sources are third-party services being reached on the user's
             // connection — which is the part worth being able to narrow.
-            if (syncedLyrics) {
+            forkDisabledWhen(!syncedLyrics) { // fork: greyed, not hidden, while Synced lyrics is off
                 val lyricsBlurTitle = stringResource(R.string.blur_unfocused_lyrics)
                 row(lyricsBlurTitle, "lyrics", "blur") {
                     SettingsRow(
@@ -1575,7 +1579,7 @@ fun SettingsScreen(
                     )
                 }
                 val lyricsSourcesTitle = stringResource(R.string.lyrics_sources)
-                row(lyricsSourcesTitle, "lyrics", "lrclib") {
+                row(lyricsSourcesTitle, "lyrics", "lrclib", "musixmatch") {
                     SettingsRow(
                         icon = SfIcons.Language,
                         title = lyricsSourcesTitle,
@@ -1604,6 +1608,7 @@ fun SettingsScreen(
                         onClick = onTranslationLanguage,
                     )
                 }
+                forkLyricsViewRows() // fork: the lyrics rulebook's settings (ForkLyricsSettingsRows)
             }
         }
 
@@ -1639,7 +1644,7 @@ fun SettingsScreen(
                     },
                 )
             }
-            if (highPerformanceMode) {
+            forkDisabledWhen(!highPerformanceMode) { // fork: greyed, not hidden, while High performance mode is off
                 val refreshRateTitle = stringResource(R.string.refresh_rate)
                 row(refreshRateTitle, "hz", "frame rate") {
                     SettingsRow(
@@ -1673,7 +1678,7 @@ fun SettingsScreen(
                     onClick = { localMusicFolderPicker.launch(null) },
                 )
             }
-            if (localMusicFolderUri.isNotBlank()) {
+            forkDisabledWhen(localMusicFolderUri.isBlank()) { // fork: greyed, not hidden, while all folders are already used
                 val useAllAudioFoldersTitle = stringResource(R.string.use_all_audio_folders)
                 row(useAllAudioFoldersTitle, "folder") {
                     SettingsRow(
@@ -1767,6 +1772,7 @@ fun SettingsScreen(
                     },
                 )
             }
+            forkCacheRows() // fork
         }
 
         // Only in a build that carries the watch app — see app/build.gradle.kts.
@@ -1966,6 +1972,7 @@ fun SettingsScreen(
                 )
             }
             val hideStatusBarTitle = stringResource(R.string.hide_status_bar_in_player)
+            forkDisabledWhen(forkStatusBarHiddenAppWide()) { // fork: greyed, not hidden, while "Hide system bars" hides the status bar everywhere
             row(hideStatusBarTitle, "status bar", "immersive", "fullscreen", "player") {
                 SettingsRow(
                     icon = SfIcons.WebAssetOff,
@@ -1980,6 +1987,7 @@ fun SettingsScreen(
                     onClick = { AppSettings.setHideStatusBarInPlayer(!hideStatusBarInPlayer) },
                 )
             }
+            } // fork
             val showQueueHistoryTitle = stringResource(R.string.show_queue_history)
             row(showQueueHistoryTitle, "player", "queue", "history", "previously played") {
                 SettingsRow(
@@ -2132,6 +2140,9 @@ fun SettingsScreen(
             }
         }
 
+        if (shows(SettingsCategory.NAVIDROME)) SearchableSettingsGroup(search, header = stringResource(R.string.navidrome)) { forkNavidromeRows() } // fork: the Navidrome page, its rows searched from the main page
+        if (shows(SettingsCategory.FORK) && !searching) SearchableSettingsGroup(search, header = stringResource(R.string.fork_settings)) { forkSettingsRows() } // fork: browsed only, its rows are searched where they live
+
         // Read after every group above has had its turn at the query, which is
         // what makes this an accurate "nothing here" rather than a guess.
         if (searching && !search.anyMatch) {
@@ -2182,10 +2193,11 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { confirmClearSongCache = false },
             title = { Text(stringResource(R.string.clear_song_cache_title)) },
-            text = { Text(stringResource(R.string.clear_song_cache_warning)) },
+            text = { Text(stringResource(R.string.clear_song_cache_warning) + "\n\n" + stringResource(R.string.fork_clear_song_cache_also)) }, // fork: + what goes with it
             confirmButton = {
                 TextButton(onClick = {
                     confirmClearSongCache = false
+                    com.music.bitchord.fork.ForkClipCache.clearWithSongs() // fork: animated covers, backdrop videos and lyrics go too
                     AudioCache.clear {
                         Toast.makeText(context, context.getString(R.string.song_cache_cleared), Toast.LENGTH_SHORT).show()
                     }
@@ -2669,7 +2681,7 @@ internal val TEXT_INSET = ROW_INSET + ICON_SIZE + ICON_GAP
  * every group has had its turn, which is why this is made fresh on each pass
  * rather than remembered.
  */
-private class SettingsSearch(
+internal class SettingsSearch( // fork: internal, was private (SettingsGroupScope)
     query: String,
     /** Drawing one category's page rather than the main one: its top bar names it. */
     val inPage: Boolean = false,
@@ -2691,7 +2703,7 @@ private class SettingsSearch(
 }
 
 /** Collects the rows of one group that survived the search. */
-private class SettingsGroupScope(
+internal class SettingsGroupScope( // fork: internal, was private
     private val search: SettingsSearch,
     private val header: String?,
 ) {
@@ -2926,6 +2938,7 @@ internal fun SettingsRow(
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false), // fork: a long title ellipsizes before its badge; it squeezed the "Fork" badge to a column of letters, or to nothing
                 )
                 if (badge != null) {
                     Spacer(Modifier.width(8.dp))
@@ -3183,6 +3196,8 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
     YOUR_DATA(R.string.your_data),
     MISCELLANEOUS(R.string.miscellaneous),
     LANGUAGE(R.string.language),
+    NAVIDROME(R.string.navidrome), // fork
+    FORK(R.string.fork_settings), // fork
     ;
 
     val icon: ImageVector
@@ -3198,6 +3213,8 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
             YOUR_DATA -> SfIcons.YourData
             MISCELLANEOUS -> SfIcons.Miscellaneous
             LANGUAGE -> SfIcons.Language
+            NAVIDROME -> ForkNavidromeSettingsIcon // fork
+            FORK -> SfIcons.Sliders // fork
         }
 }
 
@@ -3220,6 +3237,7 @@ private fun SettingsCategoryList(onOpen: (SettingsCategory) -> Unit) {
             SettingsRow(
                 icon = category.icon,
                 title = stringResource(category.title),
+                badge = category.forkBadge(), // fork: "Fork" on the fork's own pages
                 onClick = { onOpen(category) },
             )
         }

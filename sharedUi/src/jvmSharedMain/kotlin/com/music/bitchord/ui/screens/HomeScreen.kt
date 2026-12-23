@@ -170,6 +170,9 @@ fun HomeScreen(
     onMoodsShowAll: () -> Unit = {},
     /** Whether the Top Picks and mood artwork may animate — see [LocalArtworkMotion]. */
     artworkMotion: Boolean = true,
+    /** Fork: a shelf heading with a See all link was tapped (ForkShelfMore.kt). Null leaves headings plain. */
+    onShelfOpen: ((HomeShelf) -> Unit)? = null,
+    forkFeed: ForkHomeFeedActions? = null, // fork: chips, Explore buttons, Play all (ForkHomeFeedUi.kt)
     /** The Replay year story's button beside the wordmark, or null for none. See [ReplayYearButton]. */
     replayYear: ReplayYearBadge? = null,
     /**
@@ -189,6 +192,8 @@ fun HomeScreen(
      */
     homeLayout: HomeLayout = HomeLayout.Default,
 ) {
+    val forkHome = rememberForkHome() // fork
+    val forkChipPicked = forkHomeChipPicked() // fork: a chip's Home is YouTube's alone
     // YouTube's Listen again drawn as Speed dial, a grid at the head of Home
     // (see [SpeedDialShelf]); off leaves the shelf as the feed's other rows are.
     val speedDialOn by SpeedDialSetting.enabled.collectAsState()
@@ -202,6 +207,8 @@ fun HomeScreen(
     CompositionLocalProvider(
         LocalArtworkMotion provides (artworkMotion && feedReady),
         LocalArtworkImages provides feedReady,
+        LocalForkShelfOpen provides onShelfOpen, // fork
+        LocalForkHomeFeed provides forkFeed, // fork
     ) {
     // The loops also hold still while the feed is being scrolled — see
     // LocalArtworkScrolling for why that is asked rather than provided.
@@ -230,6 +237,7 @@ fun HomeScreen(
             if (title != null) {
                 item { HomeTitle(title, replayYear) }
             }
+            forkHomeChips(forkFeed) // fork: YouTube Music's mood chips
             if (!signedIn && onSignIn != null) {
                 item {
                     // Read in this item, so a scroll starting or ending
@@ -241,20 +249,20 @@ fun HomeScreen(
                     )
                 }
             }
-            if (onChipSelect != null && chips.isNotEmpty()) {
+            if (onChipSelect != null && chips.isNotEmpty() && forkFeed == null) { // fork: && forkFeed == null; the fork's own chip row (forkHomeChips) is drawn instead
                 item(key = "home-chips") {
                     HomeChipRow(chips, selectedChip, onChipSelect)
                 }
             }
             // Speed dial leads Home once the feed lands (see
             // [withSpeedDialLeading]), so its grid holds that place meanwhile.
-            if (state is UiState.Loading && speedDialOn && !chipFeed) {
+            if (state is UiState.Loading && speedDialOn && !chipFeed && !forkChipPicked) { // fork: && !forkChipPicked
                 speedDialSkeleton()
             }
             // Top Picks can paint before the feed lands. Once it has, every
             // row — Top Picks, moods and shelves alike — is drawn in the
             // listener's own order by [homeRows].
-            if (state !is UiState.Success && onTopPickClick != null && !chipFeed &&
+            if (state !is UiState.Success && onTopPickClick != null && !chipFeed && !forkChipPicked && // fork: && !forkChipPicked
                 homeLayout.isVisible(HomeLayout.TOP_PICKS)
             ) {
                 when {
@@ -289,15 +297,15 @@ fun HomeScreen(
                     // A chip's feed is YouTube's category page: the page's own
                     // rows step aside, and the listener's Home order is not
                     // imposed on shelves it was never arranged for.
-                    homeRows(
-                        shelves = state.data,
+                    forkHomeFeed(forkHome, state.data, onRetry) { list, keyPrefix -> homeRows( // fork: per ForkHome section
+                        shelves = list, // fork: was state.data; each ForkHome section's shelves
                         layout = if (chipFeed) HomeLayout.Default else homeLayout,
                         topPicks = topPicks,
                         topPicksLoading = topPicksLoading,
                         listenerName = listenerName,
-                        onTopPickClick = onTopPickClick.takeUnless { chipFeed },
+                        onTopPickClick = onTopPickClick.takeUnless { chipFeed || forkChipPicked || !forkYoutubeSection(keyPrefix) }, // fork: + forkChipPicked, YouTube's section only
                         onTopPickLongPress = onTopPickLongPress,
-                        onMoodClick = onMoodClick.takeUnless { chipFeed },
+                        onMoodClick = onMoodClick.takeUnless { chipFeed || forkChipPicked || !forkYoutubeSection(keyPrefix) }, // fork: one Find Your Mood, however many sections; none on a chip's Home
                         onMoodsShowAll = onMoodsShowAll,
                         moodSeed = moodSeed,
                         onItemClick = onItemClick,
@@ -305,8 +313,9 @@ fun HomeScreen(
                         currentSong = currentSong,
                         isPlaying = isPlaying,
                         // A chip's feed is YouTube's page, not the listener's Home.
-                        speedDialGrid = speedDialOn && !chipFeed,
-                    )
+                        speedDialGrid = speedDialOn && !chipFeed && !forkChipPicked, // fork: && !forkChipPicked
+                        keyPrefix = keyPrefix, // fork
+                    ) } // fork: the forkHomeFeed lambda closes
                     if (loadingMore) feedMoreSkeleton()
                 }
             }
@@ -316,7 +325,7 @@ fun HomeScreen(
     }
     }
 
-    if (onLoadMore != null && state is UiState.Success) {
+    if (onLoadMore != null && state is UiState.Success && forkHome.loadsMore) { // fork: && forkHome.loadsMore
         val loadMore by rememberUpdatedState(onLoadMore)
         // Re-checked on every layout change, rather than on the rising edge of
         // "the tail is in view". A page that appends only a shelf or two leaves
@@ -330,7 +339,7 @@ fun HomeScreen(
                 val layout = listState.layoutInfo
                 (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) to layout.totalItemsCount
             }.collect { (lastVisible, total) ->
-                if (!loadingMore && total > 0 && lastVisible >= total - 3) loadMore()
+                if (!loadingMore && total > 0 && lastVisible >= total - 3 - forkHome.tailItems) loadMore() // fork: - tailItems
             }
         }
     }
@@ -421,6 +430,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.homeRows(
     currentSong: Song?,
     isPlaying: Boolean,
     speedDialGrid: Boolean,
+    keyPrefix: String = "", // fork: two sections of shelves in one list (ForkHome)
 ) {
     val speedDialKey = if (speedDialGrid) {
         shelves.firstOrNull { isSpeedDialSource(it.title) && it.items.isNotEmpty() }
@@ -450,7 +460,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.homeRows(
     layout.arrange(natural).withSpeedDialLeading(speedDialKey, layout).forEach { section ->
         when (section.key) {
             HomeLayout.TOP_PICKS -> when {
-                !topPicks.isNullOrEmpty() -> item(key = "top-picks") {
+                !topPicks.isNullOrEmpty() -> item(key = keyPrefix + "top-picks") { // fork: keyPrefix +
                     TopPicksShelf(
                         picks = topPicks,
                         listenerName = listenerName,
@@ -460,12 +470,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.homeRows(
                 }
                 topPicks == null && topPicksLoading -> topPicksSkeleton()
             }
-            HomeLayout.FIND_YOUR_MOOD -> item(key = "find-your-mood") {
+            HomeLayout.FIND_YOUR_MOOD -> item(key = keyPrefix + "find-your-mood") { // fork: keyPrefix +
                 FindYourMoodShelf(onMoodClick!!, onMoodsShowAll, moodSeed)
             }
             else -> shelfByKey[section.key]?.let { shelf ->
-                item(key = section.key) {
+                item(key = keyPrefix + section.key) { // fork: keyPrefix +
                     val openItem: (ShelfItem) -> Unit = { item -> onItemClick(item, shelf.title) }
+                    if (shelf.fork != null) ForkHomeShelf(shelf, openItem, onItemLongPress, currentSong, isPlaying) else // fork: drawn as YouTube does (ForkHomeFeedUi.kt)
                     if (section.key == speedDialKey) {
                         val title = stringResource(Res.string.speed_dial)
                         SpeedDialShelf(
@@ -528,6 +539,8 @@ private fun RecentShelf(
     isPlaying: Boolean,
 ) {
     Column(Modifier.padding(bottom = 26.dp)) {
+        val forkOpen = forkShelfOpener(shelf) // fork: an openable heading is the shared one, with its chevron
+        if (forkOpen != null) SectionHeader(shelf.title, shelf.subtitle, onOpen = forkOpen) else // fork
         RecentSectionHeader(title = localizeShelfTitle(shelf.title), subtitle = localizeShelfSubtitle(shelf.subtitle))
         val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
         BoxWithConstraints {
@@ -675,6 +688,7 @@ private fun HomeTitle(
     replayYear: ReplayYearBadge? = null,
     modifier: Modifier = Modifier,
 ) {
+    if (com.music.bitchord.ui.components.LocalForkPcLook.current) return com.music.bitchord.ui.components.ForkPcPageTitle(title, modifier) // fork: Revived's "Home" heading on the PC, no wordmark (ForkPcLook.kt)
     val style = MaterialTheme.typography.displayLarge
     val logoHeight = with(LocalDensity.current) { (style.fontSize * LOGO_TO_FONT).toDp() }
     Column(modifier = modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp)) {
@@ -749,13 +763,15 @@ internal fun SectionHeader(
     subtitle: String = "",
     onShowAll: (() -> Unit)? = null,
     large: Boolean = false,
+    onOpen: (() -> Unit)? = null, // fork: + onOpen (ForkShelfMore.kt)
 ) {
     val displayTitle = localizeShelfTitle(title)
     val displaySubtitle = localizeShelfSubtitle(subtitle)
     Row(
         modifier = Modifier
             .padding(horizontal = PAGE_GUTTER, vertical = 10.dp)
-            .fillMaxWidth(),
+            .fillMaxWidth() // fork: the comma moved to the clickable line below
+            .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier), // fork
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -766,7 +782,7 @@ internal fun SectionHeader(
             ) {
                 Text(
                     text = displayTitle,
-                    style = if (large) largeSectionTitleStyle() else MaterialTheme.typography.titleMedium,
+                    style = if (large) largeSectionTitleStyle() else com.music.bitchord.ui.components.forkPcHeading(MaterialTheme.typography.titleMedium), // fork: titleLarge on the PC (ForkPcLook.kt)
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -793,6 +809,7 @@ internal fun SectionHeader(
                 )
             }
         }
+        ForkShelfChevron(onOpen) // fork
         if (onShowAll != null && !large) {
             Text(
                 text = stringResource(Res.string.show_all),
@@ -995,7 +1012,7 @@ internal fun Shelf(
     largeHeader: Boolean = false,
 ) {
     Column(Modifier.padding(bottom = 26.dp)) {
-        SectionHeader(shelf.title, shelf.subtitle, large = largeHeader)
+        SectionHeader(shelf.title, shelf.subtitle, large = largeHeader, onOpen = forkShelfOpener(shelf)) // fork: + onOpen
         val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
         ShelfRow(
             contentPadding = PaddingValues(horizontal = PAGE_GUTTER),

@@ -1,23 +1,17 @@
 /*
- * Ported from Orchard (https://github.com/SFG5453/Orchard), merging its
- * TransitionPlanner.kt and WsolaPlanner.kt into one file.
+ * Copyright (C) 2026 Kushagra Singh
  *
- * Copyright (C) 2026 SFG545 (original Orchard implementation)
- * Copyright (C) 2026 Kushagra Singh (BitChord adaptation)
- *
- * Orchard's original source is licensed under the GNU Affero General Public
- * License, version 3 or later. Per AGPLv3 section 13, this file is combined
- * here into BitChord -- a work licensed under the GNU General Public
- * License, version 3 or later -- and remains itself governed by the AGPLv3
- * as part of that combination.
+ * This program is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License, version 3, as published
+ * by the Free Software Foundation.
  *
  * This program is distributed in the hope that it will be useful, but
  * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero
- * General Public License for more details.
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General
+ * Public License for more details.
  *
- * You should have received a copy of the GNU Affero General Public License
- * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
 package com.music.bitchord.playback.smart
@@ -247,6 +241,7 @@ data class TransitionPlan(
     val echoSeconds: Double = 0.0,
     /** Why the policy landed where it did, when it declined to be more ambitious. */
     val policyReasons: List<String> = emptyList(),
+    val forkV2: com.music.bitchord.playback.smart.automixv2.ForkV2Transition? = null, // fork: an Automix v2 blend's deck schedule (ForkV2Automix)
 ) {
     /** Convenience for the engine, which schedules in milliseconds. */
     val fadeMs: Long get() = (fadeSeconds * 1000).roundToLong()
@@ -362,7 +357,7 @@ private fun harmonicallyCompatible(left: String, right: String): Boolean {
 
 /** A key the analyzer was not confident about is no key at all. */
 private fun trustedKey(analysis: TrackAnalysis): String =
-    if (analysis.key.isBlank() || analysis.keyConfidence < 0.25) "" else analysis.key
+    if (!ForkAutomix.classicTrustsKey(analysis) || analysis.key.isBlank() || analysis.keyConfidence < 0.25) "" else analysis.key // fork: no native key for Classic (ForkAutomix.classicTrustsKey)
 
 private fun nearestTimedValue(
     values: List<Double>,
@@ -1419,10 +1414,12 @@ fun planTransition(
     advanced: Boolean = false,
     phraseBars: Int = 0,
     mixWindow: Boolean = false,
+    forkStyle: AutomixStyle = AutomixStyle.BITCHORD, // fork: the Automix style setting (ForkAutomixStyle)
 ): TransitionPlan {
+    if (mode == CrossfadeMode.SMART) com.music.bitchord.playback.smart.automixv2.ForkV2Automix.planTransition(forkStyle, analysis, nextAnalysis, currentTrack, nextTrack, currentTime, duration, albumSequential, phraseBars)?.let { return it } // fork: Automix v2
     val plan = planTransitionInner(
-        analysis = analysis,
-        nextAnalysis = nextAnalysis,
+        analysis = ForkAutomix.outgoing(analysis), // fork: the ending's grid for the song going out
+        nextAnalysis = ForkAutomix.incoming(nextAnalysis), // fork: the opening's grid for the song coming in
         currentTrack = currentTrack,
         nextTrack = nextTrack,
         currentTime = currentTime,

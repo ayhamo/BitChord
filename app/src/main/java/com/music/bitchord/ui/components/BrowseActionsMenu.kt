@@ -184,6 +184,7 @@ fun BrowseActionsMenu(
             }
             onPlay?.let { ActionRow(SfIcons.Play, stringResource(R.string.play), onClick = it) }
             onShuffle?.let { ActionRow(SfIcons.Shuffle, stringResource(R.string.shuffle), onClick = it) }
+            ForkArtistRadioRow(target, MaterialTheme.colorScheme.primary) // fork: "Start radio" for a Navidrome artist
             if (target.fromCard) {
                 onAddToPlaylists?.let {
                     ActionRow(
@@ -244,6 +245,7 @@ fun BrowseActionsMenu(
                     onClick = download,
                 )
             }
+            ForkOfflineRow(target, MaterialTheme.colorScheme.primary) // fork: Navidrome "Available offline"
             onOpen?.let {
                 ActionRow(
                     SfIcons.Open,

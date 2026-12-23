@@ -129,6 +129,7 @@ fun SongActionsMenu(
      */
     onOpenArtist: (List<ArtistRef>) -> Unit,
     modifier: Modifier = Modifier,
+    forkOnQueuePlayed: () -> Unit = {}, // fork: a saved queue started from the menu closes it
     onRemoveFromPlaylist: (() -> Unit)? = null,
     /**
      * Takes this track out of the song cache. Null hides the row — the caller
@@ -214,7 +215,7 @@ fun SongActionsMenu(
         // group is empty doesn't end on a stray line.
         var drawnAny = false
         fun startsGroup(): Boolean = drawnAny.also { drawnAny = true }
-        val canRate = isOffline || signedIn
+        val canRate = (isOffline || signedIn) && !com.music.bitchord.data.navidrome.NavidromeRadio.isRadio(song.videoId) // fork: a station has no like
         val shareAction = onShare?.takeIf { !isOffline }
 
         // Leads with the actions it is opened for most, as tiles: the rating
@@ -312,9 +313,9 @@ fun SongActionsMenu(
         // playlist's answer there, not YouTube's, and neither needs an account.
         // Remove stands without an account too: a playlist imported onto
         // this device is the user's to edit while signed out.
-        if (canRate || onRemoveFromPlaylist != null) {
+        if ((canRate && !com.music.bitchord.data.navidrome.NavidromeSettings.isNavidromeId(song.videoId)) || onRemoveFromPlaylist != null) { // fork: no empty group on a server's song
             if (startsGroup()) IosMenuSeparator()
-            if (canRate) {
+            if (canRate && !com.music.bitchord.data.navidrome.NavidromeSettings.isNavidromeId(song.videoId)) { // fork: YouTube's and the device's playlists hold neither a server's song
                 ActionRow(
                     icon = SfIcons.AddToPlaylist,
                     label = stringResource(R.string.add_to_playlist),
@@ -336,9 +337,9 @@ fun SongActionsMenu(
         // ride in this group rather than one of their own because for a
         // device file they can all be absent, and a group may not be empty.
         if (startsGroup()) IosMenuSeparator()
-        ActionRow(
+        if (!com.music.bitchord.data.navidrome.NavidromeRadio.isRadio(song.videoId)) ActionRow( // fork: a radio station has no song radio
             icon = SfIcons.Radio,
-            label = stringResource(R.string.start_radio),
+            label = stringResource(if (com.music.bitchord.data.navidrome.NavidromeSettings.isNavidromeId(song.videoId)) R.string.fork_start_instant_mix else R.string.start_radio), // fork
             accent = palette.accent,
             onClick = onStartRadio,
         )
@@ -349,6 +350,7 @@ fun SongActionsMenu(
                 accent = palette.accent,
                 onClick = onPlayNext,
             )
+            com.music.bitchord.fork.ForkPlayFromBestPartRow(song, palette.accent, onPlayNext) // fork: "Play from the best part" (Prism)
             ActionRow(
                 icon = SfIcons.PlayLast,
                 label = stringResource(R.string.add_to_queue),
@@ -408,6 +410,7 @@ fun SongActionsMenu(
                     value = sleepTimerStatus(),
                     accent = palette.accent,
                 ) { pickingSleepTimer = true }
+                ForkPlayerMenuRows(song, palette.accent, forkOnQueuePlayed) // fork
             }
             // The same popup "Mixing" opens mid-blend, on the transition
             // still to come.

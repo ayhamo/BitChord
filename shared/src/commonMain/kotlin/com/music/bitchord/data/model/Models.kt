@@ -315,7 +315,7 @@ fun String?.durationMillis(): Long {
 /** As [Song.artworkAt], for artwork that isn't a track's. */
 fun String?.artworkAt(px: Int): String? {
     if (this == null) return null
-    val sized = this.replace(SIZE_HINT, "w$px-h$px")
+    val sized = this.replace(SIZE_HINT, "w$px-h$px").forkSubsonicSized(px) // fork
     return when {
         isGoogleImageHost(this) -> sized.replace(PARAM_SIZE_HINT, "=s$px")
         isYouTubeThumbnailHost(this) -> upgradeYouTubeThumbnail(sized, px)
@@ -552,6 +552,7 @@ data class HomeShelf(
     val moreBrowseId: String? = null,
     val moreParams: String? = null,
     val layout: ShelfLayout = ShelfLayout.CARDS,
+    val fork: ForkShelfStyle? = null, // fork: how YouTube lays the shelf out (ForkHomeFeed.kt)
 )
 
 /** These shelves without their music videos, and without any shelf that leaves empty. */
@@ -587,9 +588,9 @@ fun shelfLayoutFor(title: String, items: List<ShelfItem>, fromList: Boolean): Sh
 fun List<HomeShelf>.withoutRepeatsOf(existing: List<HomeShelf>): List<HomeShelf> {
     val shown = existing.toMutableList()
     return filter { shelf ->
-        val keys = shelf.browseKeys()
+        val keys = forkReleaseFeedKeys(shelf) ?: shelf.browseKeys() // fork: release feeds also by video id (ForkShelfRepeats.kt)
         val repeat = keys.isNotEmpty() && shown.any { other ->
-            val shared = other.browseKeys().count { it in keys }
+            val shared = (forkReleaseFeedKeysOf(other, shelf) ?: other.browseKeys()).count { it in keys } // fork: was other.browseKeys()
             shared > 0 && shared >= REPEAT_SHELF_SHARE * minOf(shelf.items.size, other.items.size)
         }
         if (!repeat) shown += shelf
@@ -606,18 +607,7 @@ private fun HomeShelf.browseKeys(): Set<String> = items.mapNotNullTo(HashSet()) 
 data class HomeFeed(
     val shelves: List<HomeShelf>,
     val continuation: String?,
-    /** The mood chips across the top of YouTube Music's Home; only the first page has them. */
-    val chips: List<HomeChip> = emptyList(),
-)
-
-/**
- * One of the chips across the top of YouTube Music's Home: Energize, Workout,
- * Relax, Podcasts and the rest. They're the server's own, named in the
- * listener's language. [params] asks FEmusic_home for that chip's feed.
- */
-data class HomeChip(
-    val title: String,
-    val params: String,
+    val chips: List<HomeChip> = emptyList(), // fork: the mood chips over the first page (ForkHomeFeed.kt)
 )
 
 /** One server-defined group of the buttons shown on Explore. */

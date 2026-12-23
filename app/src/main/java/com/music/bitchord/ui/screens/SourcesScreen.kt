@@ -372,6 +372,8 @@ fun SourcesScreen(
             onDisconnect = { AppSettings.clearSmb() },
         )
 
+        ForkNavidromeSourceSection() // fork
+
         SettingsGroup(
             header = stringResource(R.string.source_matching),
             footer = stringResource(R.string.upgrade_length_slack_footer),
@@ -406,7 +408,7 @@ fun SourcesScreen(
  * its own result.
  */
 @Composable
-private fun RemoteLibrarySection(
+internal fun RemoteLibrarySection( // fork: internal, was private (ForkSources)
     icon: ImageVector,
     title: String,
     description: String,
@@ -936,6 +938,7 @@ private fun SourceRow(
                     )
                 }
             }
+            ForkAddonUserAgentLine(config) // fork: per-addon User-Agent
             Text(
                 // The ceiling outranks the health line: a source that isn't
                 // going to be asked at all is not usefully described by

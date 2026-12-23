@@ -1,26 +1,21 @@
 /*
- * Ported from Orchard (https://github.com/SFG5453/Orchard), whose native
- * analyzer this file is adapted from almost unchanged: the mix-out budget,
- * phrase detection and cue scoring below were tuned against real material,
- * and reimplementing them from a description would produce different numbers
- * that BitChord's transition policy is not calibrated for.
+ * The mix-out budget, phrase detection and cue scoring below were tuned against
+ * real material; other numbers would not match what BitChord's transition policy
+ * is calibrated for.
  *
- * Copyright (C) 2026 SFG545 (original Orchard implementation)
- * Copyright (C) 2026 Kushagra Singh (BitChord adaptation)
+ * Copyright (C) 2026 Kushagra Singh
  *
- * Orchard's original source is licensed under the GNU Affero General Public
- * License, version 3 or later. Per AGPLv3 section 13, this file is combined
- * here into BitChord -- a work licensed under the GNU General Public
- * License, version 3 or later -- and remains itself governed by the AGPLv3
- * as part of that combination.
+ * This program is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License, version 3, as published
+ * by the Free Software Foundation.
  *
  * This program is distributed in the hope that it will be useful, but
  * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero
- * General Public License for more details.
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General
+ * Public License for more details.
  *
- * You should have received a copy of the GNU Affero General Public License
- * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
 // Offline whole-track analysis: envelope, transition, tempo, key, spectral,

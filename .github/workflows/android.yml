@@ -1,17 +1,52 @@
 name: Android Release APK
 
+# fork (owner, 2026-11-07): this is the fork's phone release. Upstream's version of this file built
+# an unpublished APK with upstream's key, which the fork doesn't have, so it failed on every push.
+#
+# Every push to main (docs-only pushes aside) and every manual run: the phone and shared unit tests,
+# then the prod APKs (com.ayhamo.bitchord, "BitChord") signed with the fork's key, a check of the
+# signing certificate, and `fork-v<version>` published with the APKs, their SHA-256 sums and a build
+# attestation, replacing that release when it already exists. The app's updater (pointed at this
+# fork) offers it when the version is newer than the installed one.
+#
+# Upstream's releases are merged by hand (the daily sync workflow was removed, owner 2026-11-10).
+# A failing test or build publishes nothing (GitHub emails the failure).
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'web/**'
+      - 'backend/**'
   workflow_dispatch:
+
+permissions:
+  contents: write      # publish the release
+  id-token: write      # sign the attestation
+  attestations: write  # store the attestation
+
+concurrency:
+  group: android-release
+  # Never cut a run off between deleting the old release and publishing the new one.
+  cancel-in-progress: false
+
+env:
+  # The fork's own release certificate (key in docker/keys/release, gitignored; the secrets hold it).
+  # A build signed with anything else fails.
+  EXPECTED_CERT_SHA256: 767de1ba5a02b81479bb8112ab6c752fd007cccdbd7f7b01a3cff1c09f3aea2e
 
 jobs:
   build-prod-release:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
     - name: Checkout Repository
       uses: actions/checkout@v4
+      with:
+        fetch-depth: 0   # the changelog reads main's history back to the previous release
+        # no git token left in .git/config: later steps only read history; gh gets GH_TOKEN (audit 2026-11-26)
+        persist-credentials: false
 
     - name: Set up JDK 17
       uses: actions/setup-java@v4
@@ -20,47 +55,139 @@ jobs:
         distribution: 'temurin'
         cache: gradle
 
-    - name: Setup Secrets (Keystore & local.properties)
+    - name: Android SDK packages
       run: |
-        echo "LASTFM_API_KEY=${{ secrets.LASTFM_API_KEY }}" > local.properties
-        echo "LASTFM_SECRET=${{ secrets.LASTFM_SECRET }}" >> local.properties
-        echo "LISTEN_TOGETHER_SERVER=${{ secrets.LISTEN_TOGETHER_SERVER }}" >> local.properties
-        echo "ADDON_AUTH_SERVER=${{ secrets.ADDON_AUTH_SERVER }}" >> local.properties
-
-        echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > bitchord-release.jks
-        {
-          echo "storeFile=bitchord-release.jks"
-          echo "storePassword=${{ secrets.KEYSTORE_PASSWORD }}"
-          echo "keyAlias=${{ secrets.KEY_ALIAS }}"
-          echo "keyPassword=${{ secrets.KEY_PASSWORD }}"
-        } > keystore.properties
+        yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+        # android-36 for :shared and :sharedUi (compileSdk 36), as docker/Dockerfile installs; AGP downloaded it on every run
+        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-37.0" "platforms;android-36" \
+          "build-tools;35.0.0" "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
 
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
 
+    # Every phone, shared and player-UI unit test: a failing test, upstream's or the fork's, stops the
+    # release before anything is built or signed. (:sharedUi:jvmTest added after the audit 2026-11-26:
+    # the player's own tests, the lyrics and backdrop rulebook cases among them, never ran here.)
+    - name: Tests
+      run: |
+        ./gradlew --no-daemon --continue -Pbitchord.bundleWear=false \
+          :app:testDevDebugUnitTest :shared:jvmTest :sharedUi:jvmTest
+
+    # The rulebook case suites read the spec, which lives in a separate private repository that CI
+    # has no access to; on CI (CI=true) they skip themselves when it is missing, so a green run has
+    # checked none of their cases. Say so on the run instead of passing silently (audit 2026-11-26).
+    # Locally (CI unset) a missing spec still fails those suites. RULEBOOK_SPEC, as the tests read it.
+    - name: Rulebook cases not checked on CI
+      if: always()
+      run: |
+        spec="${RULEBOOK_SPEC:-/spec}"
+        if [ ! -d "$spec" ]; then
+          suites=$(grep -rl --include='*.kt' 'the rulebook spec is not mounted on CI' app/src/test shared/src/jvmTest sharedUi/src/jvmTest \
+            | xargs -n1 basename | sed 's/\.kt$//' | sort | paste -sd, -)
+          echo "::warning title=Rulebook cases not checked::No rulebook spec at $spec on CI, so these suites skipped their cases: $suites. Run them locally with the spec mounted."
+        fi
+
     - name: Build Signed Prod Release APK
-      run: ./gradlew assembleProdRelease
+      env:
+        FORK_KEYSTORE_BASE64: ${{ secrets.FORK_KEYSTORE_BASE64 }}
+        FORK_KEYSTORE_PASSWORD: ${{ secrets.FORK_KEYSTORE_PASSWORD }}
+        FORK_KEY_ALIAS: ${{ secrets.FORK_KEY_ALIAS }}
+        LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+        LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
+        LISTEN_TOGETHER_SERVER: ${{ secrets.LISTEN_TOGETHER_SERVER }}
+      run: |
+        set -euo pipefail
+        # Optional: empty when the fork has no such secret, and the app copes.
+        {
+          echo "LASTFM_API_KEY=$LASTFM_API_KEY"
+          echo "LASTFM_SECRET=$LASTFM_SECRET"
+          echo "LISTEN_TOGETHER_SERVER=$LISTEN_TOGETHER_SERVER"
+        } > local.properties
+        echo "$FORK_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/fork.keystore"
+        {
+          echo "storeFile=$RUNNER_TEMP/fork.keystore"
+          echo "storePassword=$FORK_KEYSTORE_PASSWORD"
+          echo "keyAlias=$FORK_KEY_ALIAS"
+          echo "keyPassword=$FORK_KEYSTORE_PASSWORD"
+        } > keystore.properties
+        ./gradlew --no-daemon -Pbitchord.bundleWear=false -Pbitchord.build="$GITHUB_RUN_NUMBER" :app:assembleProdRelease  # fork: build number, ForkAppBuild
+        rm -f keystore.properties local.properties "$RUNNER_TEMP/fork.keystore"
+
+    - name: Check the signatures and name the APKs
+      id: apks
+      run: |
+        set -euo pipefail
+        version=$(sed -n 's/.*bitchordVersionName"\] = "\(.*\)"/\1/p' build.gradle.kts)
+        [ -n "$version" ] || { echo "no bitchordVersionName in build.gradle.kts"; exit 1; }
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+        mkdir out
+        for apk in app/build/outputs/apk/prod/release/*.apk; do
+          "$apksigner" verify --print-certs "$apk" | tee certs.txt
+          grep -q "SHA-256 digest: $EXPECTED_CERT_SHA256" certs.txt
+          # http servers on a LAN or Tailscale (app/src/prod/AndroidManifest.xml): a release that
+          # refuses them is the bug a user reported, so it is never published again.
+          # (to a file: with pipefail, grep -q closing the pipe early can fail aapt2 on a good APK)
+          "$(dirname "$apksigner")/aapt2" dump xmltree --file AndroidManifest.xml "$apk" > manifest.txt
+          grep -q 'usesCleartextTraffic([^)]*)=true' manifest.txt \
+            || { echo "::error::$apk refuses http (usesCleartextTraffic is not true)"; exit 1; }
+          # app-prod-universal-release.apk -> BitChord-v1.9.1.apk, app-prod-arm64-v8a-release.apk -> BitChord-v1.9.1_arm64-v8a.apk
+          abi=$(basename "$apk" .apk | sed -e 's/^app-prod-//' -e 's/-release$//')
+          if [ "$abi" = "universal" ]; then name="BitChord-v$version.apk"; else name="BitChord-v${version}_$abi.apk"; fi
+          cp "$apk" "out/$name"
+        done
+        (cd out && sha256sum *.apk > SHA256SUMS.txt)
+        cat out/SHA256SUMS.txt
+
+    - name: Attest build provenance
+      uses: actions/attest-build-provenance@v4
+      with:
+        subject-path: out/*.apk
 
     - name: Upload APK Artifact
       uses: actions/upload-artifact@v4
       with:
         name: bitchord-prod-release-signed
-        path: app/build/outputs/apk/prod/release/*.apk
+        path: out/*
 
-    # Built by the same assembleProdRelease, with the same key. The watch app
-    # only pairs with a phone app signed by the same key, so a prod watch APK
-    # for these phone builds can only come from here, never a local build.
-    - name: Upload Wear OS APK Artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: bitchord-wear-prod-release-signed
-        path: wearos/build/outputs/apk/prod/release/*.apk
-
-    # The same assembleProdRelease builds the TV app too, with the same key, so
-    # release TV APKs come from this run instead of a local machine.
-    - name: Upload Android TV APK Artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: bitchord-tv-prod-release-signed
-        path: tv/build/outputs/apk/prod/release/*.apk
-        if-no-files-found: error
+    - name: Publish the release
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        VERSION: ${{ steps.apks.outputs.version }}
+      run: |
+        set -euo pipefail
+        release="fork-v$VERSION"
+        {
+          echo "BitChord $VERSION with this fork's changes (Navidrome library, lyrics, clips, stars, playlists, crossfade on skip, Android Auto; see FORK.md)."
+          echo
+          echo "Built from this fork's main at $GITHUB_SHA."
+          echo
+          echo "Build: $GITHUB_RUN_NUMBER"
+          echo   # its own line: the app's update check reads it (ForkAppBuild.buildOf; the PC's ForkUpdater too)
+          echo "Signing certificate SHA-256: $EXPECTED_CERT_SHA256"
+          echo   # the app shows the notes as Markdown: without a blank line these two run together
+          echo "Verify: \`gh attestation verify <apk> -R $GITHUB_REPOSITORY\`, or compare with SHA256SUMS.txt."
+          echo
+          echo "Upstream release: https://github.com/kushagrasinghx/BitChord/releases/tag/v$VERSION"
+          echo
+          # This fork's changes (phone code only), read before the old release is deleted below.
+          bash .github/scripts/fork-changelog.sh fork-v "$VERSION" app shared sharedUi || echo "(No changelog this time: reading it failed.)"
+          echo "### Upstream's notes for $VERSION"
+          echo
+          gh release view "v$VERSION" -R kushagrasinghx/BitChord --json body -q .body || true
+        } > notes.md
+        # GitHub refuses this token a new tag on a commit whose workflow files differ from main's
+        # (HTTP 403 "Resource not accessible by integration"): a run for an older commit, after a
+        # later push changed a workflow, deleted the old release and then failed to make the new one
+        # (2026-11-07). Stop before deleting anything; running this workflow again builds main.
+        changed=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" \
+          --jq '[.files[]?.filename | select(startswith(".github/workflows/"))] | length')
+        if [ "$changed" != "0" ]; then
+          echo "::error::main has changed workflow files since $GITHUB_SHA, so GitHub won't let this run tag it. Nothing was deleted. Run 'Android Release APK' again (it builds main)."
+          exit 1
+        fi
+        if gh release view "$release" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+          gh release delete "$release" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag
+        fi
+        # -R: on a fork gh defaults to the parent repository, which refuses (HTTP 403)
+        gh release create "$release" out/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "BitChord $VERSION (my fork)" --notes-file notes.md --latest

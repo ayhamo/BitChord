@@ -1,15 +1,14 @@
 /*
  * BitChord: the Automix loop mix, a DJ transition on two beat-tracked songs.
  * Ported from the web player's playback/automix/engine/loopMix.ts (which
- * builds on AutoMix by David Finnegan, AGPL-3.0; see that folder's NOTICE.md).
+ * builds on AutoMix by David Finnegan, https://github.com/heydavidf/automix, AGPL-3.0).
  *
  * Copyright (C) 2026 Kushagra Singh
  *
  * This program is free software: you can redistribute it and/or modify it
- * under the terms of the GNU Affero General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or (at your
- * option) any later version. Combined into BitChord (GPL-3.0-or-later) under
- * section 13 of the AGPL.
+ * under the terms of the GNU Affero General Public License, version 3, as
+ * published by the Free Software Foundation. Combined into BitChord (GPL-3.0)
+ * under section 13 of the AGPL. The text is in licenses/AGPL-3.0.txt.
  */
 
 package com.music.bitchord.playback.smart
@@ -157,8 +156,8 @@ object LoopMix {
      * [earliestOutSec] is the earliest the outgoing loop may start (the
      * playhead plus setup time); [sungOut] / [sungIn] are each song's sung
      * stretches from synced lyrics, when it has them ([sungSpans]). A music
-     * video ([outVideo] / [inVideo]) is never looped: its audio rarely matches
-     * the album cut its lyrics are timed to.
+     * video ([outVideo] / [inVideo]) loops on the model's own downbeats only
+     * (fork, the extension's versions.md since 2026-12-01; was never looped).
      */
     fun plan(
         out: TrackAnalysis,
@@ -173,32 +172,37 @@ object LoopMix {
         /** Filled with why there is no plan, when there isn't one. */
         why: StringBuilder? = null,
     ): Plan? {
-        if (outVideo || inVideo) return null.also { why?.append("a music video") }
-        val outGrid = constantGrid(out) ?: return null.also { why?.append("no grid on the outgoing song") }
-        val inGrid = constantGrid(inn) ?: return null.also { why?.append("no grid on the incoming song") }
+        // fork: a music video loops too (the extension's versions.md, since 2026-12-01): its analysis is of its own audio, so
+        // its loops sit on the beat model's own downbeats only (no constant grid over a spoken intro or a skit) and its
+        // vocal mask stands in for the song's synced lyrics, which the apps don't ask for on a video. Was: never looped.
+        // fork: as the web does, no loop on a grid the model is unsure of (ForkAutomix)
+        if (ForkAutomix.confidence(out, out.tailBeats) < ForkAutomix.MIN_LOOP_CONFIDENCE) return null.also { why?.append("weak grid on the outgoing song") }
+        if (ForkAutomix.confidence(inn, inn.headBeats) < ForkAutomix.MIN_LOOP_CONFIDENCE) return null.also { why?.append("weak grid on the incoming song") }
+        val outEnd = outDuration - 0.5 // fork: moved up, constantGrid(out, …, outFirst) reads it
+        val outFirst = max(earliestOutSec, outDuration - OUT_SEARCH_SEC) // fork: moved up with outEnd
+        val outGrid = constantGrid(out, out.tailBeats, outFirst) ?: return null.also { why?.append("no grid on the outgoing song") } // fork: each side's own grid
+        val inGrid = constantGrid(inn, inn.headBeats, 0.0) ?: return null.also { why?.append("no grid on the incoming song") } // fork: each side's own grid
         val outCount = Rejections()
         val inCount = Rejections()
 
         // outgoing: the latest instrumental loop that ends before the song does
-        val outEnd = outDuration - 0.5
-        val outFirst = max(earliestOutSec, outDuration - OUT_SEARCH_SEC)
         val outPick = firstClean(
-            candidates = { bars -> loopsBetween(out.tailBeats, outGrid, outFirst, outEnd, bars).asReversed() },
+            candidates = { bars -> loopsBetween(out.tailBeats, outGrid, outFirst, outEnd, bars, modelOnly = outVideo).asReversed() },
             analysis = out,
             sung = sungOut,
             beatSec = outGrid.beatSec,
             count = outCount,
-        ) ?: return null.also { why?.append("outgoing: ")?.append(outCount) }
+        ) ?: return null.also { why?.append("outgoing: ")?.append(outCount); if (outVideo) why?.append(" (a music video: on its own downbeats only)") }
 
         // incoming: the earliest instrumental loop in its opening
         val inEnd = min(IN_SEARCH_SEC + LOOP_BARS * inGrid.barSec, inDuration - 20)
         val inPick = firstClean(
-            candidates = { bars -> loopsBetween(inn.headBeats, inGrid, 0.0, inEnd, bars) },
+            candidates = { bars -> loopsBetween(inn.headBeats, inGrid, 0.0, inEnd, bars, modelOnly = inVideo) },
             analysis = inn,
             sung = sungIn,
             beatSec = inGrid.beatSec,
             count = inCount,
-        ) ?: return null.also { why?.append("incoming: ")?.append(inCount) }
+        ) ?: return null.also { why?.append("incoming: ")?.append(inCount); if (inVideo) why?.append(" (a music video: on its own downbeats only)") }
 
         val outBeat = (outPick.end - outPick.start) / (outPick.bars * 4)
         val inBeat = (inPick.end - inPick.start) / (inPick.bars * 4)
@@ -237,14 +241,10 @@ object LoopMix {
         val barSec: Double get() = beatSec * 4
     }
 
-    private fun constantGrid(analysis: TrackAnalysis): Grid? {
-        val beat = analysis.beatInterval.takeIf { it.isFinite() && it > 0 }
-            ?: analysis.bpm.takeIf { it.isFinite() && it > 0 }?.let { 60 / it }
-            ?: return null
-        val anchor = analysis.downbeats.firstOrNull { it.isFinite() } ?: analysis.firstBeat
-        if (!anchor.isFinite()) return null
-        return Grid(beat, anchor)
-    }
+    // fork: the side's own tempo and a bar line near the search, not the ending's tempo counted from
+    // the opening's first downbeat (ForkAutomix.grid)
+    private fun constantGrid(analysis: TrackAnalysis, side: BeatSide?, near: Double): Grid? =
+        ForkAutomix.grid(analysis, side, near)?.let { (beat, anchor) -> Grid(beat, anchor) }
 
     private open class Loop(val start: Double, val end: Double)
 
@@ -257,9 +257,9 @@ object LoopMix {
      * its seam is the music's own bar line however the tempo wanders; one whose
      * end lands more than a quarter beat from [bars] bars on (a missed or
      * misplaced downbeat between) is skipped. Without them (or where the model
-     * found too few), the constant grid.
+     * found too few), the constant grid; never for [modelOnly] (fork: a music video).
      */
-    private fun loopsBetween(side: BeatSide?, grid: Grid, from: Double, to: Double, bars: Int): List<Loop> {
+    private fun loopsBetween(side: BeatSide?, grid: Grid, from: Double, to: Double, bars: Int, modelOnly: Boolean = false): List<Loop> {
         val loops = ArrayList<Loop>()
         if (side != null && side.bpm > 0 && side.downbeats.size >= bars + 1) {
             val beat = 60 / side.bpm
@@ -273,7 +273,7 @@ object LoopMix {
             }
             if (loops.isNotEmpty()) return loops
         }
-        if (to < from) return loops
+        if (to < from || modelOnly) return loops // fork: + modelOnly, a music video's loops on the model's downbeats only
         val bar = grid.barSec
         val length = bars * bar
         var t = grid.anchor + ceil((from - grid.anchor) / bar) * bar

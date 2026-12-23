@@ -40,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -67,6 +68,7 @@ import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.canvas.CanvasSource
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.isNavidromeRadio
 import com.music.bitchord.data.model.usesDeviceLikes
 
 /**
@@ -165,6 +167,8 @@ internal fun LandscapePlayerLayout(
             val compact = maxHeight < LANDSCAPE_COMPACT_HEIGHT
             val gutter = if (compact) LANDSCAPE_GUTTER_COMPACT else PLAYER_GUTTER
 
+            if (forkVideoWatch(maxWidth, maxHeight)) ForkMusicVideoColumns(pane, compact, artwork, actions, mainPane, lyricsPane, queuePane) else // fork: the PC's music-video watch layout (Revived 1.10.1, ForkMusicVideoLayout.kt)
+            if (forkWideActive()) ForkWidePlayerColumns(pane, compact, gutter, artwork, actions, mainPane, lyricsPane, queuePane) else // fork: the PC's Layout 2/3 (ForkWideLayout)
             Row(
                 modifier = Modifier
                     .widthIn(max = LANDSCAPE_PLAYER_MAX_WIDTH)
@@ -353,7 +357,8 @@ internal fun LandscapeArtwork(
                         if (!hideCanvas && canvas?.source == CanvasSource.APPLE && transitionStillVisible()) {
                             transitionStill()?.let { drawCropped(it, if (artLoaded) transitionAlpha() else 1f) }
                         }
-                    },
+                    }
+                    .forkCoverFade(art.request, artLoaded, autoMixFrames != null).forkBassGlowAnchor(art.request), // fork: Cover fade (ForkCoverFade; stands down while AutoMixCover has frames), the PC's Bass glow (ForkBassGlow); bare Modifiers while off
             )
             CanvasPresentationHost(canvas, canvasPair?.incomingClip) { clip, standby ->
                 CanvasArtworkPlayer(
@@ -434,7 +439,7 @@ internal fun LandscapeMainPane(
         }
         credits()
         Spacer(Modifier.height(if (compact) 2.dp else 10.dp))
-        lyricStrip?.invoke()
+        ForkLyricStripSlot(lyricStrip) // fork: was lyricStrip?.invoke(); folds away in the PC's Centered layout while the lyrics are open (ForkWideLyrics.kt)
         scrubber()
         Spacer(Modifier.height(if (compact) 0.dp else 8.dp))
         transport()
@@ -511,7 +516,7 @@ internal fun LandscapeCredits(
         // guest — but a device file is liked on the device, which needs none.
         // An in-app YouTube download keeps its account identity.
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (signedIn || song.usesDeviceLikes(signedIn)) {
+            if ((signedIn || song.usesDeviceLikes(signedIn)) && !song.isNavidromeRadio) { // fork: a station has no like
                 val liked = likeStatus == LikeStatus.LIKE
                 CircleGlyph(
                     icon = if (liked) BitChordIcons.StarFilled else BitChordIcons.Star,
@@ -563,6 +568,7 @@ internal fun LandscapeLyricsPane(
     modifier: Modifier = Modifier,
     panel: @Composable (Modifier) -> Unit,
 ) {
+    if (LocalForkLyricsChrome.current != null) return ForkLandscapeLyricsPane(hasLyrics, placeholder, status, onStatusClick, picking, pickBar, romanizationToggle, translationToggle, modifier, panel) // fork: the PC's hover footer (ForkWideLyrics.kt)
     Column(modifier = modifier.fillMaxSize()) {
         Box(
             modifier = Modifier

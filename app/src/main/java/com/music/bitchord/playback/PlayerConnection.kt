@@ -855,8 +855,9 @@ fun Song.toMediaItem(): MediaItem {
     // [MediaItem.toSong], so an item waiting in the live queue can carry a URI
     // that has become stale since it was created. Checking only the lookup
     // leaves that path unguarded.
-    val offlineUri = localUri?.takeUnless(Downloads::isMissingLocalFile)
+    val offlineUri = com.music.bitchord.data.navidrome.NavidromeRepository.atRest(localUri)?.takeUnless(Downloads::isMissingLocalFile) // fork: atRest, every app can read an item's metadata
         ?: Downloads.verifiedSavedUri(videoId)
+        ?: com.music.bitchord.data.navidrome.NavidromeOffline.uriFor(videoId) // fork: a removed kept file falls back to the server, not YouTube
     val uriString = offlineUri ?: when {
         videoId.startsWith("content://") || videoId.startsWith("file://") -> videoId
         // Title, artist and runtime ride along in the URI because they are what
@@ -906,7 +907,7 @@ fun Song.toMediaItem(): MediaItem {
             // YouTube cover goes at the size every video has: a larger one is a
             // 404 for an old upload, and a blank lock screen. It is also read
             // back as the queue row's thumbnail, which wants no 1280px copy.
-            .setArtworkUri(artworkAt(NOTIFICATION_ART_PX)?.let { youTubeThumbnailFallback(it) ?: it }?.toUri())
+            .setArtworkUri(com.music.bitchord.data.navidrome.NavidromeRepository.atRest(artworkAt(NOTIFICATION_ART_PX)?.let { youTubeThumbnailFallback(it) ?: it })?.toUri()) // fork: atRest, as above
             // System media surfaces (One UI's Now Bar, Android Auto, Assistant)
             // classify a session by its media type; untyped sessions get treated
             // as generic audio and lose the music-specific card.

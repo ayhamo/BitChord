@@ -79,11 +79,15 @@ object SpotifyToken {
     }
 
     fun invalidate() {
+        forkGeneration.bump() // fork: first, so a mint in flight stores nothing (ForkTokenGeneration)
         cachedAccessToken = null
         accessTokenExpiresAtMs = 0L
         cachedClientId = null
         cachedClientToken = null
         clientTokenExpiresAtMs = 0L
+        forkHarvest.clear() // fork: a new sign-in is harvested at once
+        forkClientTokenBackoff.clear() // fork: and its client token minted at once
+        ForkCanvasLookup.clearNotes() // fork: songs held back by the old sign-in's backoff are asked again
     }
 
     /**
@@ -98,6 +102,7 @@ object SpotifyToken {
      * enough.
      */
     suspend fun accessToken(): String? {
+        val forkGen = forkGeneration.start() // fork: before the cookie, so a sign-out after this read voids the mint
         val cookie = AppSettings.spotifySpdcToken.value
         if (cookie.isBlank()) return null
 
@@ -111,22 +116,63 @@ object SpotifyToken {
             val context = appContext
             if (context == null) {
                 Log.w(TAG, "SpotifyToken.init was never called; no context for the harvest")
-                return@withLock null
+                return@withLock ForkCanvasLookup.failed("Spotify: no context for the token harvest") // fork: was null
             }
 
+            if (forkHarvest.backingOff(cookie, stillNow)) return@withLock forkSignedToken(cookie, forkGen) // fork: no 20 s harvest again within 5 min of a failed one
             val harvested = withContext(Dispatchers.Main) { harvestViaWebView(context, cookie) }
             if (harvested == null) {
                 Log.w(TAG, "token harvest failed or timed out")
-                return@withLock null
+                forkHarvest.failed(cookie) // fork
+                return@withLock forkSignedToken(cookie, forkGen) // fork: the signed route when the page gives none; was null
             }
 
+            if (!forkGeneration.current(forkGen)) return@withLock forkDropMinted() // fork: checked before the store too, so the lock-free read above never sees an ended sign-in's token (audit 2026-11-26 2a #5)
             cachedAccessToken = harvested.token
             accessTokenExpiresAtMs = harvested.expiresAt
             harvested.clientId?.let { cachedClientId = it }
+            if (!forkGeneration.current(forkGen)) return@withLock forkDropMinted() // fork: signed out (or into another account) while the page minted
             Log.d(TAG, "harvested access token, good until ${java.util.Date(harvested.expiresAt)}")
             harvested.token
         }
     }
+
+    /**
+     * Fork: [ForkSpotifyTotpToken] (the YT Music Extension's signed `/api/token` request) once the
+     * WebView harvest has failed, cached like a harvested token so the next lookup doesn't sit
+     * through another 20 s harvest first. Upstream's note below on signed tokens being refused
+     * downstream is why this is only the fallback. Null, reported to the lookup as a failure (not
+     * "no clip"), when both routes fail; the signed route backs off on its own for 10 minutes.
+     */
+    private suspend fun forkSignedToken(cookie: String, gen: Int): String? {
+        val signed = withContext(Dispatchers.IO) { ForkSpotifyTotpToken.mint(cookie) }
+            ?: return ForkCanvasLookup.coolingDown( // both routes back off; the harvest's ends first
+                "Spotify: no token (page harvest and signed request both failed)",
+                forkHarvest.retryAt(cookie),
+            )
+        if (!forkGeneration.current(gen)) return forkDropMinted() // before the store as well as after it (audit 2026-11-26 2a #5)
+        cachedAccessToken = signed.accessToken
+        accessTokenExpiresAtMs = signed.expiresAtMs
+        signed.clientId?.let { cachedClientId = it }
+        if (!forkGeneration.current(gen)) return forkDropMinted() // signed out (or into another account) while it minted
+        Log.d(TAG, "signed access token (fallback), good until ${java.util.Date(signed.expiresAtMs)}")
+        return signed.accessToken
+    }
+
+    /** Fork: the sign-in a mint was started under ([invalidate] bumps it), see [ForkTokenGeneration]. */
+    private val forkGeneration = ForkTokenGeneration()
+
+    /** Fork: a token minted for a sign-in that has since ended, undone; null to the caller. */
+    private fun forkDropMinted(): String? {
+        cachedAccessToken = null
+        accessTokenExpiresAtMs = 0L
+        cachedClientId = null
+        Log.d(TAG, "a token minted before the sign-in changed was dropped")
+        return null
+    }
+
+    /** Fork: the harvest's 5 min backoff after a failed one, see [ForkSpotifyHarvestBackoff]. */
+    private val forkHarvest = ForkSpotifyHarvestBackoff()
 
     /**
      * Spotify retired the endpoint this used to hit directly with a signed
@@ -292,9 +338,24 @@ object SpotifyToken {
      * no client token just sends the bearer alone and takes whatever the
      * endpoint does with that. Requires [accessToken] to have already
      * succeeded once, since the client id it needs comes off that response.
+     *
+     * Fork: a failed mint (or session read) is held for 10 minutes ([ForkSpotifyClientTokenBackoff]);
+     * every canvas request's headers call this, so a refusing clienttoken endpoint cost ~5 POSTs a song.
      */
     @Synchronized
     fun clientToken(): String? {
+        val clientId = cachedClientId
+        if (clientId != null && forkClientTokenBackoff.blocks(clientId)) return null
+        return mintClientToken() ?: null.also {
+            if (clientId != null && cachedClientId == clientId) forkClientTokenBackoff.failed(clientId)
+        }
+    }
+
+    /** Fork: see [clientToken]. */
+    private val forkClientTokenBackoff = ForkSpotifyClientTokenBackoff()
+
+    @Synchronized
+    private fun mintClientToken(): String? { // fork: was `fun clientToken()`, now wrapped by the backoff above
         val now = System.currentTimeMillis()
         cachedClientToken?.let { if (now < clientTokenExpiresAtMs - 30_000) return it }
 

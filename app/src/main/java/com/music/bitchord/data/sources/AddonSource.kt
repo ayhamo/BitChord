@@ -321,7 +321,7 @@ class AddonSource(
         withContext(Dispatchers.IO) {
             if (!admitted("a stream")) return@withContext null
             val tier = request.tier
-            val result = client.stream(trackId, tier, stereoOnly)
+            val result = client.stream(trackId, tier, stereoOnly, forkCached = forkCached(trackId)) // fork: forkCached
             val answer = result.getOrNull()
 
             if (answer == null) {
@@ -330,6 +330,8 @@ class AddonSource(
                 // fault worth a line, and both end the same way: whatever the
                 // search row had, else null so [SourceResolver] moves on.
                 val failure = result.exceptionOrNull()
+                // fork: held back by the uncached allowance: no row-URL fallback, which would be that same uncached fetch
+                if (failure is com.music.bitchord.data.sources.addon.ForkAddonLimitsPhone.Skipped) return@withContext null
                 if (failure !is AddonNotFound) {
                     TrackLog.w(TAG, "${config.displayName}: stream failed for $trackId — ${failure?.message}")
                 }
@@ -372,6 +374,13 @@ class AddonSource(
      * addon that serves permanent direct links and treats `/stream` as optional
      * is otherwise unplayable here for no good reason.
      */
+    /** Fork: whether this addon said the row [trackId] is cached; null when it said nothing or wasn't searched. */
+    internal fun forkCached(trackId: String): Boolean? =
+        com.music.bitchord.data.sources.addon.ForkAddonLimitsPhone.cachedOf(config.baseUrl, rows[trackId])
+
+    /** Fork: the ISRC the addon gave the row [trackId] in its search, as sent; null when none or not searched. */
+    internal fun forkIsrc(trackId: String): kotlinx.serialization.json.JsonElement? = rows[trackId]?.forkIsrc
+
     private fun fromRow(trackId: String, tier: String): SourceStream? {
         val row = rows[trackId] ?: return null
         val url = row.streamURL?.ifBlank { null } ?: return null
@@ -398,10 +407,11 @@ class AddonSource(
         if (ModuleSource.malformed(url)) {
             TrackLog.w(
                 TAG,
-                "${config.displayName}: malformed URL for $trackId; skipping it — ${url.take(120)}",
+                "${config.displayName}: malformed URL for $trackId; skipping it — ${com.music.bitchord.data.sources.ForkAddonStream.shownHost(url)}", // fork: was ${url.take(120)}; the host only, never the addon's key or token
             )
             return null
         }
+        if (com.music.bitchord.data.sources.ForkAddonStream.cleartextRefused(url, config.baseUrl)) return null.also { TrackLog.w(TAG, "${config.displayName}: $trackId came back as a plain http link; refused, not probed (ForkAddonStream.cleartextRefused)") } // fork: the rulebook's https-only stream links
         if (answer.isEncrypted) {
             TrackLog.w(
                 TAG,
@@ -425,7 +435,7 @@ class AddonSource(
         // at `/dash/{id}` — is the exact shape that reaches a progressive
         // extractor and fails as an unreadable container. The addon told us
         // what it is; the player only needed to be passed it on.
-        answer.transport?.let { StreamContainer.declare(url, it) }
+        (answer.transport ?: ForkAddonStream.transportOfMime(answer.mimeType))?.let { StreamContainer.declare(url, it) } // fork: was answer.transport alone; mimeType too (the rulebook's readStream)
 
         // The URL is usually a CDN, not the addon's own host. Remember it so
         // the playback and download fetches follow the same proxy decision as
@@ -471,11 +481,7 @@ class AddonSource(
         // the lossy rungs, where "HIGH" is a statement of 320 and the
         // number is what says "this is not what you asked for". Flagged, so
         // stats for nerds measures the stream instead of repeating the tier.
-        val tierKbps = when (tier) {
-            AddonClient.TIER_HIGH -> 320
-            AddonClient.TIER_LOW -> 128
-            else -> null
-        }
+        val tierKbps = ForkAddonStream.inferredKbps(ForkAddonStream.tierOf("${answer.qualityText} ${answer.statedCodec.orEmpty()}"), tier) // fork: the answer's own tier first, then the asked one (was the asked tier alone)
         return StreamFormat(
             codec = codec,
             kbps = answer.kbps ?: tierKbps,

@@ -12,6 +12,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import com.music.bitchord.ui.screens.forkDefaults // fork
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -455,6 +456,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        com.music.bitchord.fork.ForkSystemBarsPhone.attach(this) // fork: "Hide system bars" (ForkSystemBars)
         // Before the composition, so a cold launch from a widget's artwork has
         // the request already standing by the time BitChordApp first reads it.
         PlayerDeepLink.consume(intent)
@@ -469,6 +471,7 @@ class MainActivity : AppCompatActivity() {
             val iosOverscrollFactory = rememberIosOverscrollFactory()
             val performanceRefreshRate by AppSettings.performanceRefreshRate.collectAsStateWithLifecycle()
             val composeView = LocalView.current
+            com.music.bitchord.fork.ForkMixFilesPhone() // fork: the transition editor's mix import and export
             LaunchedEffect(highPerformance, performanceRefreshRate, composeView) {
                 applyPerformanceMode(highPerformance, performanceRefreshRate, composeView)
             }
@@ -925,7 +928,7 @@ private fun BitChordApp(
             var shelves = loaded.data
             if (hideRecents) shelves = shelves.filterNot { it.title == YtMusicRepository.RECENT_TITLE }
             if (hideHomeVideos) shelves = shelves.withoutVideos()
-            UiState.Success(shelves)
+            UiState.Success(com.music.bitchord.ui.screens.ForkHomeShelves.refiltered(loaded.data, shelves)) // fork: keeps the sections' sizes and YouTube's error
         } else {
             homeState
         }
@@ -1071,14 +1074,14 @@ private fun BitChordApp(
         val uri = song.localUri
         when {
             // Device files and downloaded non-YouTube sources use the offline liked list.
-            song.usesDeviceLikes(signedIn) ->
+            song.usesDeviceLikes(signedIn) && !com.music.bitchord.data.navidrome.NavidromeSettings.isNavidromeId(song.videoId) -> // fork: a server's song is starred on the server
                 if (uri != null && uri in offlineLiked) LikeStatus.LIKE else LikeStatus.INDIFFERENT
             else -> likeStatuses[song.videoId] ?: LikeStatus.INDIFFERENT
         }
     }
     val toggleLikeOf: (Song) -> Unit = { song ->
         // YouTube downloads retain their account identity.
-        if (song.usesDeviceLikes(signedIn)) OfflinePlaylists.toggleLike(song) else viewModel.toggleLike(song.videoId)
+        if (song.usesDeviceLikes(signedIn) && !com.music.bitchord.data.navidrome.NavidromeSettings.isNavidromeId(song.videoId)) OfflinePlaylists.toggleLike(song) else viewModel.toggleLike(song.videoId) // fork: && not a server's song
     }
     // Which tracks are being held on YouTube's own upload, so the player's menu
     // offers the way back out of a revert rather than the revert again.
@@ -1774,6 +1777,7 @@ private fun BitChordApp(
                     existing = listOf(seed),
                     seedSong = seed,
                     limit = INITIAL_RADIO_TRACKS,
+                    forkStation = true, // fork
                 ).getOrElse {
                     if (request == playRequestGeneration) {
                         Toast.makeText(context, R.string.couldnt_load_tracks, Toast.LENGTH_SHORT).show()
@@ -1782,7 +1786,7 @@ private fun BitChordApp(
                 }
                 if (related.isEmpty()) {
                     if (request == playRequestGeneration) {
-                        Toast.makeText(context, R.string.couldnt_load_tracks, Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, if (com.music.bitchord.data.navidrome.NavidromeSettings.isNavidromeId(song.videoId)) R.string.fork_no_similar_songs else R.string.couldnt_load_tracks, Toast.LENGTH_SHORT).show() // fork: an Instant Mix can be empty
                     }
                     return@launch
                 }
@@ -1872,6 +1876,7 @@ private fun BitChordApp(
             }
         }
     }
+    com.music.bitchord.ui.components.ForkArtistRadioBinding { load -> browseActions = null; if (controller != null && !refusedByHost()) { val request = ++playRequestGeneration; scope.launch { val station = load() ?: return@launch; val c = controller ?: return@launch; if (request != playRequestGeneration) return@launch; activeRadioSeed = null; c.beginRadioQueue(); c.playSongs(station, 0); c.commitRadioQueue() } } } // fork: a Navidrome artist's "Start radio", played as openTopPick plays a station
     /**
      * A Find Your Mood tile, on Home or on its Show all grid: that mood's
      * station, steered by the same scene words the Mood for You card was
@@ -2078,6 +2083,7 @@ private fun BitChordApp(
     }
     val addSongsToQueue: (List<Song>) -> Unit = { songs -> queueSongs(songs, false) }
     val playSongsNext: (List<Song>) -> Unit = { songs -> queueSongs(songs, true) }
+    com.music.bitchord.fork.ForkControllerBindings(controller, scope, play, ::playFrom) // fork: most replayed, saved queues, Play these mixes, Best Mix, the dev TEST_PAIR (one call: BitChordApp is at the JVM's method-size limit)
 
     // ---- Links from outside the app ----
 
@@ -3195,6 +3201,8 @@ private fun BitChordApp(
                                     onRetry = viewModel::loadHistory,
                                     contentPadding = listPadding,
                                 )
+                            } else if (pageRoute is AppRoute.HomeShelfMore) { // fork: a Home shelf's See all (ForkHomeRoutes.kt); taps as on Home
+                                com.music.bitchord.ui.screens.ForkHomeShelfMoreRoute(pageRoute, viewModel, shelfSong, playRadio, onShelfLongPress, listPadding) // fork
                             } else if (pageRoute is AppRoute.LibraryShowAll) {
                                 pageRoute.shelf.let { shelf ->
                                     LibraryGridPage(
@@ -3233,7 +3241,7 @@ private fun BitChordApp(
                                     },
                                     // Pushed over Replay, so back returns to it.
                                     onOpenArtist = { id, name ->
-                                        openByName(id, name, null, BrowseType.ARTIST)
+                                        openByName(id, name, null, BrowseType.ARTIST, com.music.bitchord.data.stats.ArtistFacts.imageFor(name)) // fork: the row's photo as the page's first picture (never its fallback sleeve)
                                     },
                                     onOpenAlbum = { id, title, artist, art ->
                                         openByName(id, title, artist, BrowseType.ALBUM, art)
@@ -3417,7 +3425,7 @@ private fun BitChordApp(
                                         if (isDownloads) Downloads.collectionsAmong(folderSongs) else emptyList()
                                     }
                                     LocalFolder(
-                                        state = localFolderStates.getOrPut(page.browseId) { LocalFolderState() },
+                                        state = localFolderStates.getOrPut(page.browseId) { LocalFolderState().forkDefaults(page.browseId) }, // fork: .forkDefaults
                                         sort = folderSortOf(page.browseId),
                                         viewType = folderViewTypeOf(page.browseId),
                                         collections = downloadCollections,
@@ -3506,10 +3514,12 @@ private fun BitChordApp(
                                     } else {
                                         null
                                     }
+                                    val forkSort = detailSongSorts[page.browseId]?.takeIf { it != SongSort.DEFAULT } // fork
                                     val latestSongs = latestPage
                                         ?.let { (it.songs as? UiState.Success)?.data.orEmpty() }
                                         ?.map(withAlbum)
                                         ?.takeIf { it.isNotEmpty() }
+                                        ?.let { list -> forkSort?.let(list::sortedForDetail) ?: list } // fork (fixes upstream): Next follows the page's sort
                                     val queue = latestSongs ?: songs.map(withAlbum)
                                     if (queue.isEmpty()) return
                                     val queueIndex = selected?.let { tapped ->
@@ -3520,7 +3530,7 @@ private fun BitChordApp(
                                         queueIndex.coerceIn(queue.indices),
                                         source,
                                         boundedContext = useBounded,
-                                        continuationToken = latestPage?.continuation ?: page.continuation,
+                                        continuationToken = (latestPage?.continuation ?: page.continuation).takeUnless { forkSort != null }, // fork: a sorted page has no "next page" to continue into
                                     )
                                 }
                                 // This page's songs being rearranged, drawn in place of its list.
@@ -3692,6 +3702,8 @@ private fun BitChordApp(
                                     onTopPickClick = openTopPick.takeUnless { hideTopPicks },
                                     onMoodClick = playMood.takeUnless { hideHomeMoods },
                                     onMoodsShowAll = { navigator.push(AppRoute.Moods) },
+                                    onShelfOpen = com.music.bitchord.ui.screens.forkHomeShelfOpener(viewModel), // fork: a heading's See all — the album / playlist / artist page itself, else the grid (ForkHomeRoutes.kt)
+                                    forkFeed = com.music.bitchord.ui.screens.rememberForkHomeFeedActions(viewModel, shelfSong, { songs, index, source -> playFrom(songs, index, source) }, { viewModel.closeMoodGenre(); selectedTab = TAB_EXPLORE }, { scope.launch { homeListState.scrollToItem(0) } }), // fork: chips, Explore buttons, Play all (ForkHomeFeedPhone.kt)
                                     // Nothing on Home is seen while the greeting covers it.
                                     artworkMotion = artworkMotion,
                                     replayYear = replayYearBadge,
@@ -4087,8 +4099,9 @@ private fun BitChordApp(
                             AppRoute.Downloads -> stringResource(R.string.downloads)
                             AppRoute.Discord -> "Discord"
                             AppRoute.History -> stringResource(R.string.history)
-                            is AppRoute.LibraryShowAll -> route.shelf.title
+                            is AppRoute.LibraryShowAll -> com.music.bitchord.ui.screens.forkLibraryShelfTitle(route.shelf.title) // fork
                             is AppRoute.ArtistShelf -> route.shelf.title
+                            is AppRoute.HomeShelfMore -> route.shelf.title // fork
                             AppRoute.Moods -> stringResource(R.string.find_your_mood)
                             AppRoute.AccountScrobbling -> stringResource(R.string.account_scrobbling)
                             AppRoute.Sources -> stringResource(R.string.sources)
@@ -4435,7 +4448,7 @@ private fun BitChordApp(
                     // Whichever bar is drawing reports its height here, for the
                     // guard to read at layout — never in composition, see the guard.
                     val floatingBarsHeight = remember { mutableIntStateOf(0) }
-                    FloatingBarsTapGuard(
+                    com.music.bitchord.ui.components.ForkFloatingBarsTapGuard( // fork: the bars' own box, not the full width + 8 dp: landscape rows beside the bars take taps (ForkFloatingBarsTapGuard)
                         barsHeight = { floatingBarsHeight.intValue },
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
@@ -4480,6 +4493,7 @@ private fun BitChordApp(
                             .onSizeChanged { floatingBarsHeight.intValue = it.height },
                     ) {
                         QueueActionNoticeHost(queueNotice)
+                        com.music.bitchord.ui.components.ForkOfflineBanner() // fork: offline mode strip
                         // Liquid glass replaces the two stacked bars with the single
                         // component they are stacked to imitate: the now playing
                         // controls dock into the tab bar rather than riding above it,
@@ -4526,6 +4540,7 @@ private fun BitChordApp(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         QueueActionNoticeHost(queueNotice)
+                        com.music.bitchord.ui.components.ForkOfflineBanner() // fork: offline mode strip
                         player.song?.let { song ->
                             MiniPlayer(
                                 song = song,
@@ -4676,6 +4691,7 @@ private fun BitChordApp(
             // whether or not the other version has been found yet: the
             // switch looks it up, and says so when there isn't one.
             val onToggleVersion: (() -> Unit)? = if (
+                    !com.music.bitchord.data.navidrome.NavidromeSettings.isNavidromeId(song.videoId) && !com.music.bitchord.data.navidrome.NavidromeRadio.isRadio(song.videoId) && // fork: a server's song has no other version
                 controller?.currentMediaItem?.mediaId == song.videoId
             ) {
                 toggle@{
@@ -4756,7 +4772,7 @@ private fun BitChordApp(
             // The library toggle needs tokens only YouTube can mint, and the
             // rating it comes back with is more authoritative than anything
             // the library feed knew — so the menu asks as it opens.
-            LaunchedEffect(song.videoId) { viewModel.loadSongMenu(song.videoId) }
+            LaunchedEffect(song.videoId) { if (!com.music.bitchord.data.navidrome.NavidromeSettings.isNavidromeId(song.videoId) && !com.music.bitchord.data.navidrome.NavidromeRadio.isRadio(song.videoId)) viewModel.loadSongMenu(song.videoId) } // fork: YouTube has no such song
             // "Remove from this playlist" is only a sentence on a playlist
             // page the account can actually edit, and only for a row that
             // carries the per-entry id a removal is expressed in.
@@ -4777,6 +4793,7 @@ private fun BitChordApp(
                 fromQueue = fromQueue,
                 signedIn = signedIn,
                 likeStatus = likeStatusOf(song),
+                forkOnQueuePlayed = { songActions = null }, // fork
                 onPlayNext = { playNext(song); songActions = null },
                 onAddToQueue = { addToQueue(song); songActions = null },
                 onStartRadio = { startRadio(song); songActions = null },
@@ -5580,7 +5597,7 @@ private fun BitChordApp(
                     QueueShuffle.enableForNextQueue()
                     play(songs, songs.indices.random())
                 }.takeIf { target.fromCard },
-                onAddToPlaylists = if (target.type == BrowseType.ALBUM && target.browseId != null && signedIn) {
+                onAddToPlaylists = if (target.type == BrowseType.ALBUM && target.browseId != null && signedIn && com.music.bitchord.fork.ForkPlaylistTargets.albumOffersPlaylists(target.browseId)) { // fork: + albumOffersPlaylists; not on a Navidrome album
                     {
                         browseActions = null
                         viewModel.loadPlaylists()
@@ -6053,101 +6070,11 @@ private fun BitChordApp(
             LastfmSignInHost(hazeState = hazeState, onClose = { showLastfmLogin = false })
         }
 
-        if (showWebDavEditor) {
-            BackHandler { showWebDavEditor = false }
-            ServerEditorHost(
-                hazeState = hazeState,
-                title = stringResource(R.string.webdav),
-                description = stringResource(R.string.webdav_description),
-                fields = listOf(
-                    FieldConfig(
-                        initial = AppSettings.webdavUrl.value,
-                        placeholder = stringResource(R.string.webdav_server_url_hint),
-                        keyboardType = KeyboardType.Uri,
-                    ),
-                    FieldConfig(
-                        initial = AppSettings.webdavUsername.value,
-                        placeholder = stringResource(R.string.username),
-                    ),
-                    FieldConfig(
-                        initial = AppSettings.webdavPassword.value,
-                        placeholder = stringResource(R.string.password),
-                        keyboardType = KeyboardType.Password,
-                        isPassword = true,
-                    ),
-                ),
-                canSubmit = { it[0].isNotBlank() },
-                testFailedRes = R.string.webdav_test_failed,
-                onTest = { (url, username, password) ->
-                    com.music.bitchord.data.webdav.WebDavRepository.testConnection(
-                        url.trim(),
-                        username.trim(),
-                        password,
-                    )
-                },
-                onSave = { (url, username, password) ->
-                    AppSettings.setWebDavUrl(url.trim())
-                    AppSettings.setWebDavUsername(username.trim())
-                    AppSettings.setWebDavPassword(password)
-                    showWebDavEditor = false
-                },
-                onDismiss = { showWebDavEditor = false },
-            )
-        }
+        if (showWebDavEditor) com.music.bitchord.fork.ForkWebDavEditor(hazeState) { showWebDavEditor = false } // fork: upstream's WebDAV editor, moved out whole (BitChordApp is at the JVM's method-size limit)
 
-        if (showSmbEditor) {
-            BackHandler { showSmbEditor = false }
-            ServerEditorHost(
-                hazeState = hazeState,
-                title = stringResource(R.string.smb),
-                description = stringResource(R.string.smb_description),
-                fields = listOf(
-                    FieldConfig(
-                        initial = AppSettings.smbHost.value,
-                        placeholder = stringResource(R.string.smb_server_hint),
-                        keyboardType = KeyboardType.Uri,
-                    ),
-                    FieldConfig(
-                        initial = AppSettings.smbShare.value,
-                        placeholder = stringResource(R.string.smb_share_hint),
-                    ),
-                    FieldConfig(
-                        initial = AppSettings.smbBasePath.value,
-                        placeholder = stringResource(R.string.smb_folder_hint),
-                    ),
-                    FieldConfig(
-                        initial = AppSettings.smbUsername.value,
-                        placeholder = stringResource(R.string.username),
-                    ),
-                    FieldConfig(
-                        initial = AppSettings.smbPassword.value,
-                        placeholder = stringResource(R.string.password),
-                        keyboardType = KeyboardType.Password,
-                        isPassword = true,
-                    ),
-                ),
-                canSubmit = { it[0].isNotBlank() && it[1].isNotBlank() },
-                testFailedRes = R.string.smb_test_failed,
-                onTest = { (host, share, folder, username, password) ->
-                    com.music.bitchord.data.smb.SmbRepository.testConnection(
-                        host.trim(),
-                        share.trim(),
-                        folder.trim(),
-                        username.trim(),
-                        password,
-                    )
-                },
-                onSave = { (host, share, folder, username, password) ->
-                    AppSettings.setSmbHost(host.trim())
-                    AppSettings.setSmbShare(share.trim())
-                    AppSettings.setSmbBasePath(folder.trim())
-                    AppSettings.setSmbUsername(username.trim())
-                    AppSettings.setSmbPassword(password)
-                    showSmbEditor = false
-                },
-                onDismiss = { showSmbEditor = false },
-            )
-        }
+        com.music.bitchord.ui.screens.ForkNavidromeEditor(hazeState) // fork
+
+        if (showSmbEditor) com.music.bitchord.fork.ForkSmbEditor(hazeState) { showSmbEditor = false } // fork: upstream's SMB editor, moved out whole (BitChordApp is at the JVM's method-size limit)
 
         // A clash mid-upload, answered here so the scrim covers the tab bar
         // and mini player like every other alert. Backing out is a skip —
@@ -6329,6 +6256,7 @@ private fun BitChordApp(
                 onDismiss = { choosingSourceQuality = null },
             )
         }
+        com.music.bitchord.ui.screens.ForkAddonUserAgentAlert(hazeState) // fork: per-addon User-Agent list
 
         // A PC on this network asking to pair (BitChord Connect): both screens
         // show the same six digits, and the listener says whether they match.
@@ -6633,6 +6561,7 @@ private fun FrostedMenuRow(
 @Composable
 private fun SongSort.localizedLabel(): String = when (this) {
     SongSort.DEFAULT -> stringResource(R.string.sort_default)
+    SongSort.REVERSED -> stringResource(R.string.fork_sort_reversed) // fork
     SongSort.TRACK_NUMBER -> stringResource(R.string.sort_track_number)
     SongSort.TITLE_ASC -> stringResource(R.string.sort_title_ascending)
     SongSort.TITLE_DESC -> stringResource(R.string.sort_title_descending)
@@ -6901,6 +6830,7 @@ private fun LastfmSignInHost(hazeState: HazeState, onClose: () -> Unit) {
     var lastfmToken by remember { mutableStateOf<String?>(null) }
     var lastfmError by remember { mutableStateOf<String?>(null) }
     var lastfmStarting by remember { mutableStateOf(false) }
+    val forkLastfmKey = com.music.bitchord.fork.rememberForkLastfmKey() // fork: the listener's own key on a build without one
     fun openLastfmPage(token: String) {
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(LastFM.getAuthUrl(token))))
@@ -6917,6 +6847,7 @@ private fun LastfmSignInHost(hazeState: HazeState, onClose: () -> Unit) {
             lastfmStarting = true
             loginScope.launch {
                 val token = runCatching {
+                    forkLastfmKey.save() // fork (ForkLastfmKey)
                     LastFM.initialize(
                         apiKey = AppSettings.lastfmApiKey.value,
                         secret = AppSettings.lastfmSecret.value,
@@ -6949,6 +6880,7 @@ private fun LastfmSignInHost(hazeState: HazeState, onClose: () -> Unit) {
             }
         },
         onDismiss = { onClose() },
+        forkKey = forkLastfmKey, // fork
     )
 }
 

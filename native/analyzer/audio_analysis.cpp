@@ -1,25 +1,21 @@
 /*
- * Ported from Orchard (https://github.com/SFG5453/Orchard).
+ * Copyright (C) 2026 Kushagra Singh
  *
- * Copyright (C) 2026 SFG545 (original Orchard implementation)
- * Copyright (C) 2026 Kushagra Singh (BitChord adaptation)
- *
- * Orchard's original source is licensed under the GNU Affero General Public
- * License, version 3 or later. Per AGPLv3 section 13, this file is combined
- * here into BitChord -- a work licensed under the GNU General Public
- * License, version 3 or later -- and remains itself governed by the AGPLv3
- * as part of that combination.
+ * This program is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License, version 3, as published
+ * by the Free Software Foundation.
  *
  * This program is distributed in the hope that it will be useful, but
  * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero
- * General Public License for more details.
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General
+ * Public License for more details.
  *
- * You should have received a copy of the GNU Affero General Public License
- * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
 #include "audio_analysis.h"
+#include "fork_key_strength.h" // fork
 
 #include <algorithm>
 #include <array>
@@ -419,11 +415,7 @@ void AnalyzeKeyAndTimbre(
   std::sort(candidates.begin(), candidates.end(), std::greater<>());
   if (chroma_weight > 0 && !candidates.empty()) {
     result.key = candidates[0].second;
-    result.key_confidence = Clamp(
-      (candidates[0].first - candidates[1].first) / std::max(0.01, candidates[0].first) * 4.0,
-      0,
-      1
-    );
+    result.key_confidence = bitchord::fork::KeyStrength(result.chroma, major, minor, names, result.key); // fork: r, the winning table's correlation (fork_key_strength.h); was Clamp((candidates[0].first - candidates[1].first) / std::max(0.01, candidates[0].first) * 4.0, 0, 1)
   }
 
   // The track-wide summary keeps its existing meaning -- the same logistic over

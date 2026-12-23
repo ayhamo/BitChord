@@ -193,9 +193,9 @@ internal fun MixViewPopup(
         ) {
             Column(
                 modifier = Modifier
-                    .widthIn(max = PopupMaxWidth)
+                    .widthIn(max = ForkMixPopup.maxWidth) // fork: wider for the transition editor (was PopupMaxWidth)
                     .fillMaxWidth()
-                    .padding(horizontal = 26.dp)
+                    .padding(horizontal = ForkMixPopup.sidePadding) // fork: was 26.dp
                     .clip(PopupShape)
                     .then(
                         if (reduceDynamicBlur) {
@@ -222,7 +222,9 @@ internal fun MixViewPopup(
                     .padding(vertical = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                ForkTransitionHeader(view, live) // fork: the transition editor's header (ForkTransitionEditor)
                 MixViewContent(view ?: PlaceholderView, progress, live)
+                ForkTransitionEditor(live, view, Modifier.padding(start = 14.dp, top = 14.dp, end = 14.dp)) // fork: the transition editor (ForkTransitionEditor)
             }
         }
     }
@@ -256,6 +258,7 @@ private val PlaceholderView = MixTransitionView(
 /** The popup's body: the outgoing track, both decks, the incoming track. */
 @Composable
 internal fun MixViewContent(view: MixTransitionView, progress: State<Float>, live: Boolean = true) {
+    if (forkEditorCard(view, progress, live)) return // fork: Automix v2's plan drawn and edited in the editor's card (ForkTransitionEditor, editor.md §14)
     val sweep = rememberSkeletonSweep(
         view.outgoing.analysing || view.incoming.analysing || view.outgoing.decoding || view.incoming.decoding,
     )
@@ -394,7 +397,7 @@ private fun DeckNumbers(deck: MixDeck) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             camelotOf(deck.key)?.let { camelot ->
                 Text(
-                    text = camelot.code,
+                    text = forkKeyLabel(camelot.code, deck.key), // fork: the key's name beside its code
                     color = Color(0xFF151515),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -813,7 +816,7 @@ internal fun MixViewOverlay(hazeState: HazeState) {
                 held = null
                 heldBlend = false
             }
-            heldBlend -> Unit
+            heldBlend && !ForkMixViewHold.movesOn(com.music.bitchord.playback.smart.ForkMixPicks.active, held, currentPreview) -> Unit // fork: under Automix v2 a finished mix gives way to the next pair's plan (ForkMixViewHold)
             currentPreview != null -> held = currentPreview
         }
     }

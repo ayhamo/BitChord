@@ -23,6 +23,8 @@ jobs:
         working-directory: backend
 
   deploy:
+    # fork: upstream's Oracle VM; the fork has no deploy secrets (FORK.md)
+    if: github.repository == 'kushagrasinghx/BitChord'
     needs: test
     runs-on: ubuntu-latest
     steps:

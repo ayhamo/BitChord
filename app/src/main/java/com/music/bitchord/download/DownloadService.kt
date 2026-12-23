@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
 class DownloadService : Service() {
 
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
+    private var forkRefused = false // fork: Android refused or ended the foreground (budget); onDestroy then fails the rows with the fork's reason (ForkDownloadHelpers.forkRecoverable)
 
     private lateinit var supervisor: DrainSupervisor
 
@@ -148,7 +149,7 @@ class DownloadService : Service() {
             val job = scope.launch { Downloads.run(this@DownloadService, song) }
             Downloads.onRunning(song.videoId, job)
             job.join()
-            Downloads.onIdle(song.videoId)
+            Downloads.onIdle(song.videoId, job) // fork: + job, only this job's claim
         }
     }
 
@@ -168,7 +169,7 @@ class DownloadService : Service() {
         // Nothing can drain the queue now. Work that has a durable job stays
         // queued so the recovery worker can restart this service; only work
         // with no journal entry is reported as interrupted.
-        Downloads.onStopped(this)
+        Downloads.onStopped(this, getString(R.string.fork_download_stopped), forkRefused) // fork: + the reason the rows show, + whether Android refused the foreground
         super.onDestroy()
     }
 
@@ -176,15 +177,27 @@ class DownloadService : Service() {
 
     private fun promote() {
         val notification = buildNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        try { // fork: refused once the day's data-sync budget is used up (Android 15+), which keeping albums shares; a crash otherwise
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (e: IllegalStateException) {
+            forkRefused = true // fork: the rows fail with the fork's reason in onDestroy
+            stopSelf()
         }
+    }
+
+    /** fork: the budget ran out mid-queue. The default does nothing, and the system then calls the app not responding. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        forkRefused = true // fork: the rows fail with the fork's reason in onDestroy
+        supervisor.cancelAll() // fork: was shutdown(stopWork = true), gone in v1.10.1; onDestroy then fails the rows "Stopped by Android; tap to retry"
+        stopSelf()
     }
 
     private fun postNotification() {

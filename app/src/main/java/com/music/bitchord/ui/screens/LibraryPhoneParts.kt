@@ -82,6 +82,7 @@ fun libraryLinks(): List<LibraryLink> {
             stringResource(R.string.smb_subtitle),
             com.music.bitchord.data.smb.SmbConfig.BROWSE_ID,
         ).takeIf { smbHost.isNotBlank() && smbShare.isNotBlank() },
+        *forkLibraryLinks { title, subtitle, browseId, icon -> link(title, subtitle, browseId, icon ?: Icons.Rounded.Cloud) }, // fork
         // Only while signed in to Spotify in Settings → Accounts; it opens that
         // account's playlists rather than a browse page.
         link(
@@ -129,6 +130,7 @@ fun deviceFolderIcon(browseId: String): ImageVector? = when (browseId) {
     CACHE_FOLDER_BROWSE_ID -> Icons.Rounded.Storage
     com.music.bitchord.data.webdav.WebDavConfig.BROWSE_ID -> Icons.Rounded.Cloud
     com.music.bitchord.data.smb.SmbConfig.BROWSE_ID -> Icons.Rounded.Lan
+    com.music.bitchord.data.navidrome.NavidromeSettings.BROWSE_ID -> ForkNavidromeIcon // fork
     else -> null
 }
 

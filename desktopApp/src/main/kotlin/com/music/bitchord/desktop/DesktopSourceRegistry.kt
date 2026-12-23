@@ -1,0 +1,700 @@
+package com.music.bitchord.desktop
+
+import com.music.bitchord.data.model.SearchFilter
+import com.music.bitchord.data.model.SearchResult
+import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.sources.TrackMatcher // fork: the phone's matcher (was DesktopTrackMatcher)
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** What playback got to start with, and what is still being looked for. */
+internal class DesktopLiveResolution(
+    val stream: DesktopStream,
+    /**
+     * The substitution search that had not finished when sound started, or null when nothing is
+     * outstanding.
+     */
+    val pendingSubstitute: Deferred<DesktopStream?>? = null,
+)
+
+internal data class DesktopSourceDescriptor(
+    val id: String,
+    val name: String,
+    val detail: String,
+    val kind: DesktopSourceKind,
+    val configured: Boolean,
+    val enabled: Boolean,
+    val supportsLossless: Boolean,
+    /** Enabled, but the ceiling in force will not let it answer a stream. */
+    val skippedByQuality: Boolean = false,
+)
+
+/** Desktop counterpart of Android's SourceRegistry. */
+internal object DesktopSourceRegistry {
+    private interface SourceAdapter {
+        val config: DesktopSourceConfig
+        val descriptor: DesktopSourceDescriptor
+        suspend fun resolve(song: Song, quality: String?): Result<DesktopStream?>
+        /** [resolve] for a row this source owns, played as itself rather than as a match. */
+        suspend fun resolveOwned(song: Song, quality: String?): Result<DesktopStream?> = resolve(song, quality)
+        /** Every copy this source holds of [song], most confident first. */
+        suspend fun matches(song: Song): List<Song> = emptyList()
+
+        suspend fun match(song: Song): Song? = matches(song).firstOrNull()
+        fun owns(song: Song): Boolean = false
+    }
+
+    private class AddonAdapter(
+        override val config: DesktopSourceConfig,
+    ) : SourceAdapter {
+        override val descriptor: DesktopSourceDescriptor
+            get() = config.descriptor()
+
+        override fun owns(song: Song): Boolean =
+            DesktopAddonSource.parseTrack(song.videoId)?.sourceId == config.id
+
+        override suspend fun resolve(song: Song, quality: String?): Result<DesktopStream?> =
+            DesktopAddonSource.stream(config, song, quality)
+
+        override suspend fun resolveOwned(song: Song, quality: String?): Result<DesktopStream?> =
+            DesktopAddonSource.stream(config, song, quality, picked = true)
+
+        override suspend fun matches(song: Song): List<Song> = DesktopAddonSource.matches(config, song)
+    }
+
+    private class ModuleAdapter(
+        override val config: DesktopSourceConfig,
+    ) : SourceAdapter {
+        override val descriptor: DesktopSourceDescriptor
+            get() = config.descriptor()
+
+        override fun owns(song: Song): Boolean =
+            DesktopModuleSource.parseTrack(song.videoId)?.let { ref ->
+                ref.sourceId == null || ref.sourceId == config.id
+            } == true
+
+        override suspend fun resolve(song: Song, quality: String?): Result<DesktopStream?> =
+            DesktopModuleSource.stream(config, song, quality)
+
+        override suspend fun matches(song: Song): List<Song> = DesktopModuleSource.matches(config, song)
+    }
+
+    private class JioAdapter(
+        override val config: DesktopSourceConfig,
+    ) : SourceAdapter {
+        override val descriptor: DesktopSourceDescriptor
+            get() = config.descriptor()
+
+        override fun owns(song: Song): Boolean = song.videoId.startsWith("jiosaavn:")
+
+        override suspend fun resolve(song: Song, quality: String?): Result<DesktopStream?> =
+            DesktopJioSaavn.stream(song.videoId)
+
+        override suspend fun matches(song: Song): List<Song> = DesktopJioSaavn.matches(song)
+    }
+
+    private class YouTubeAdapter(
+        override val config: DesktopSourceConfig,
+    ) : SourceAdapter {
+        override val descriptor: DesktopSourceDescriptor
+            get() = config.descriptor()
+
+        override suspend fun resolve(song: Song, quality: String?): Result<DesktopStream?> =
+            ForkCachedSongs.orKept(song) { DesktopStreamClient.resolve(song, youtubeCeiling(quality)) }.map { it.copy(sourceId = config.id) } // fork: a song kept whole in the song cache plays from it offline (ForkCachedSongs)
+
+        /** Allows an unavailable module/Jio stream to fall back by identity. */
+        override suspend fun matches(song: Song): List<Song> = youTubeMatches(song)
+    }
+
+    /** YouTube Music's copies of [song], most confident first, found by title and artist. */
+    private suspend fun youTubeMatches(song: Song): List<Song> {
+        if (song.title.isBlank() || song.isVideo) return emptyList()
+        for (query in TrackMatcher.queries(TrackMatcher.targetOf(song))) { // fork: the phone's matcher
+            val candidates = DesktopSearchClient.search(query, SearchFilter.SONGS)
+                .getOrDefault(emptyList())
+                .mapNotNull { (it as? SearchResult.Track)?.song }
+            TrackMatcher.ranked(candidates, TrackMatcher.targetOf(song)).ifEmpty { null }?.let { return it } // fork: the phone's matcher
+        }
+        return emptyList()
+    }
+
+    /**
+     * The YouTube upload Automix measures [song] on: the row itself when it is one, else the best
+     * YouTube Music match for an addon, module or JioSaavn row. Android's
+     * `TrackAnalyzer.analysisUriFor` does the same.
+     */
+    suspend fun youTubeIdentity(song: Song): Song? = when {
+        hasYouTubeOriginal(song) -> song
+        // A row picked from the Addons search is that addon's or nothing — no YouTube search and
+        // Opus fetch behind it just to measure it. Left unmeasured, as in a party.
+        DesktopAddonSource.parseTrack(song.videoId) != null -> null
+        else -> youTubeMatches(song).firstOrNull()
+    }
+
+    /**
+     * Whether resolving [song] could ask an addon for it — an addon's own row, or a YouTube row
+     * with an addon ranked above YouTube to substitute it.
+     *
+     * Such a track is not read ahead: an addon is only asked for a stream once the track is about
+     * to play, as on Android, whose read-ahead only warms sources that are
+     * `worthPrefetching`.
+     */
+    fun mayServeFromAddon(song: Song): Boolean {
+        val addons = playbackAdapters(null).filterIsInstance<AddonAdapter>()
+        if (addons.isEmpty()) return false
+        if (DesktopAddonSource.parseTrack(song.videoId) != null) return true
+        return hasYouTubeOriginal(song) && !song.isVideo && !DesktopOriginalVersion.isPinned(song.videoId)
+    }
+
+    private fun DesktopSourceConfig.descriptor() = DesktopSourceDescriptor(
+        id = id,
+        name = displayName,
+        detail = if (kind.needsServer && baseUrl.isBlank()) "Setup required" else kind.detail,
+        kind = kind,
+        configured = isComplete,
+        enabled = enabled,
+        supportsLossless = kind.supportsLossless,
+        skippedByQuality = enabled && !DesktopPersistence().audioQuality().permits(kind),
+    )
+
+    private fun configs(): List<DesktopSourceConfig> = DesktopPersistence().sourceConfigs()
+
+    /**
+     * The sources a *stream* may come from: enabled, complete, and permitted by the ceiling in
+     * force.
+     */
+    private fun playbackAdapters(quality: String?, forDownload: Boolean = false): List<SourceAdapter> {
+        val ceiling = ceiling(quality)
+        return adapters(forDownload).filter { ceiling.permits(it.config.kind) }
+    }
+
+    /**
+     * For a download, minus any addon whose manifest says `allowDownloads: 0`, so the next source
+     * in line serves the file.
+     */
+    private fun adapters(forDownload: Boolean = false): List<SourceAdapter> =
+        configs()
+            .inSourceOrder()
+            .filter { it.enabled && it.isComplete }
+            .filterNot { forDownload && it.kind == DesktopSourceKind.ADDON && !DesktopAddonSource.allowsDownloads(it) }
+            .map { config ->
+                when (config.kind) {
+                    DesktopSourceKind.ADDON -> AddonAdapter(config)
+                    DesktopSourceKind.CUSTOM_MODULE,
+                    DesktopSourceKind.MODULE,
+                    -> ModuleAdapter(config)
+                    DesktopSourceKind.JIOSAAVN -> JioAdapter(config)
+                    DesktopSourceKind.YOUTUBE -> YouTubeAdapter(config)
+                }
+            }
+
+    /** fork: every source ranked above YouTube that a download may ask, in rank order, as ForkDownloadSources' legs (not the stream ceiling's list: a download has its own rung) */
+    internal fun forkDownloadLegs(song: Song, quality: String?): List<ForkDownloadSources.Leg> = adapters(forDownload = true).filter { it.config.kind != DesktopSourceKind.YOUTUBE }
+        .map { source -> ForkDownloadSources.Leg(source.config.id, source.descriptor.name, source.config.kind.supportsLossless) { openBest(source, song, quality, forkNoteHandoff = false) } }
+
+    /** fork: YouTube's own copy of a YouTube row, for a download no source could serve (ForkDownloadSources) */
+    internal suspend fun forkDownloadYouTube(song: Song, quality: String?): Result<DesktopStream> = runCatching {
+        val youtube = adapters(forDownload = true).firstOrNull { it.config.kind == DesktopSourceKind.YOUTUBE } ?: error("No enabled music source is configured")
+        youtube.resolve(song, quality).getOrThrow() ?: error("${youtube.descriptor.name} did not return an audio stream")
+    }
+
+    fun descriptors(): List<DesktopSourceDescriptor> = configs()
+        .inSourceOrder()
+        .map { it.descriptor() }
+
+    fun isEnabled(sourceId: String): Boolean = configs().firstOrNull { it.id == sourceId }?.enabled == true
+
+    /** Searching is YouTube Music's job, and only YouTube Music's. */
+    suspend fun search(query: String, filter: SearchFilter): Result<List<SearchResult>> =
+        DesktopSearchClient.search(query, filter)
+
+    suspend fun resolve(
+        song: Song,
+        quality: String?,
+        excludedSourceId: String? = null,
+        /** A download: addons that said `allowDownloads: 0` are left out, see [adapters]. */
+        forDownload: Boolean = false,
+        /** fork: the source the listener named for this track (ForkSourcePins); null walks the usual order. */
+        forkPin: String? = ForkSourcePins.of(song.videoId),
+    ): Result<DesktopStream> = runCatching {
+        ForkNavidrome.stream(song)?.let { return@runCatching it } // fork: the next song's read-ahead comes this way, and YouTube can't resolve a server's id
+        val available = ForkSourcePins.narrow(playbackAdapters(quality, forDownload), forkPin) { it.config.id } // fork: was playbackAdapters(quality, forDownload)
+        val moduleReference = DesktopModuleSource.parseTrack(song.videoId)
+        val addonReference = DesktopAddonSource.parseTrack(song.videoId)
+        val owned = when {
+            addonReference != null -> available.firstOrNull { it.config.id == addonReference.sourceId }
+            moduleReference?.sourceId != null -> available.firstOrNull { it.config.id == moduleReference.sourceId }
+            moduleReference != null -> available.firstOrNull {
+                it.config.kind == DesktopSourceKind.CUSTOM_MODULE || it.config.kind == DesktopSourceKind.MODULE
+            }
+            song.videoId.startsWith("jiosaavn:") -> available.firstOrNull { it.config.kind == DesktopSourceKind.JIOSAAVN }
+            else -> null
+        }
+
+        // A row from an addon that is out of the walk only for policy — a download from one whose
+        // manifest says `allowDownloads: 0` — is looked up elsewhere, like any other track, rather
+        // than refused the way a disabled source's row is.
+        val heldBack = addonReference != null && owned == null &&
+            configs().any { it.id == addonReference.sourceId && it.enabled && it.isComplete }
+        if (!heldBack && (addonReference != null || moduleReference != null || song.videoId.startsWith("jiosaavn:"))) {
+            if (owned == null) error("The source for this track is disabled or no longer configured")
+            // This path has nothing to race.
+            DesktopTrackLog.log(
+                "resolving '${song.title}' — this row belongs to ${owned.descriptor.name}" +
+                    ", asking at the ${(quality ?: DesktopPersistence().audioQuality().name).lowercase()} rung",
+            )
+            if (owned.config.id != excludedSourceId) {
+                owned.resolveOwned(song, quality).getOrNull()
+                    ?.takeIf { playableHere(owned, it) }
+                    ?.let {
+                        DesktopTrackLog.log(
+                            "  ${owned.descriptor.name} served it at " +
+                                it.format.summary.ifBlank { "an unstated format" },
+                        )
+                        return@runCatching it
+                    }
+                DesktopTrackLog.log("  ${owned.descriptor.name} had no usable stream for it")
+            }
+            // Android walks on to other active sources when the pinned source cannot produce a
+            // stream.
+            // Never YouTube under an addon's own row: its Opus is not the copy that was picked.
+            for (fallback in available.filter {
+                it !== owned && it.config.id != excludedSourceId &&
+                    !(addonReference != null && it.config.kind == DesktopSourceKind.YOUTUBE)
+            }) {
+                val matched = fallback.match(song) ?: continue
+                fallback.resolve(matched, quality).getOrNull()
+                    ?.takeIf { playableHere(fallback, it) }
+                    ?.let {
+                        DesktopTrackLog.log(
+                            "  fell through to ${fallback.descriptor.name} at " +
+                                it.format.summary.ifBlank { "an unstated format" },
+                        )
+                        return@runCatching it
+                    }
+            }
+            error("${owned.descriptor.name} did not return an audio stream")
+        }
+
+        // A normal YouTube row is offered to every higher-priority source first so a configured
+        // FLAC/module or JioSaavn copy is used when available.
+        for (source in available.filter {
+            it.config.kind != DesktopSourceKind.YOUTUBE &&
+                it.config.id != excludedSourceId &&
+                !DesktopOriginalVersion.isPinned(song.videoId)
+        }) {
+            val matched = source.match(song) ?: continue
+            source.resolve(matched, quality).getOrNull()
+                ?.takeIf { playableHere(source, it) }
+                ?.let { return@runCatching it }
+        }
+        val youtube = available.firstOrNull {
+            it.config.kind == DesktopSourceKind.YOUTUBE && it.config.id != excludedSourceId
+        }
+            // YouTube is the non-removable fallback and is force-enabled on read.
+            ?: error(
+                if (excludedSourceId != null) {
+                    "No other source has a copy of this track"
+                } else {
+                    "No enabled music source is configured"
+                },
+            )
+        // A held-back addon row carries that addon's id, which means nothing to YouTube.
+        val target = if (heldBack) youtube.match(song) ?: error("No other source has a copy of this track") else song
+        youtube.resolve(target, quality).fold(
+            onSuccess = { it ?: error("${youtube.descriptor.name} did not return an audio stream") },
+            onFailure = { throw it },
+        )
+    }.let { asked -> // fork: a named source with no copy falls back to the usual order (PC-Continued 5b1b855c)
+        // Only when the pin actually narrowed the walk (else the full walk already ran and failed),
+        // and never on a cancel.
+        if (forkPin == null || asked.isSuccess ||
+            asked.exceptionOrNull() is kotlin.coroutines.cancellation.CancellationException ||
+            playbackAdapters(quality, forDownload).none { it.config.id == forkPin }
+        ) asked
+        else resolve(song, quality, excludedSourceId, forDownload, forkPin = null)
+            .also { DesktopTrackLog.log("  the source picked for '${song.title}' had no copy; played from the usual order") }
+    }
+
+    /**
+     * Resolves a track for immediate playback, racing the sources ranked above YouTube against
+     * YouTube itself.
+     */
+    suspend fun resolveLive(
+        song: Song,
+        quality: String?,
+        excludedSourceId: String? = null,
+    ): Result<DesktopLiveResolution> = runCatching {
+        ForkNavidrome.stream(song)?.let { return@runCatching DesktopLiveResolution(it) } // fork
+        // fork: a named source is asked alone; with one adapter there is no race, so this ends in
+        // resolve(), which falls back to the usual order (ForkSourcePins)
+        val available = ForkSourcePins.narrow(playbackAdapters(quality), ForkSourcePins.of(song.videoId)) { it.config.id }
+        ForkHandoffDesktop.takePreferred(song)?.let { (sourceId, key) -> available.firstOrNull { it.config.id == sourceId }?.let { a -> a.resolve(song.copy(videoId = key), quality).getOrNull()?.takeIf { playableHere(a, it) } } }?.let { return@runCatching DesktopLiveResolution(it) } // fork: the copy the other device played this song as, once
+        val owned = available.any { it.owns(song) } ||
+            DesktopModuleSource.parseTrack(song.videoId) != null ||
+            song.videoId.startsWith("jiosaavn:")
+        if (owned) {
+            return@runCatching DesktopLiveResolution(resolve(song, quality, excludedSourceId).getOrThrow())
+        }
+
+        val youtube = available.firstOrNull {
+            it.config.kind == DesktopSourceKind.YOUTUBE && it.config.id != excludedSourceId
+        }
+        val higher = if (DesktopOriginalVersion.isPinned(song.videoId)) {
+            // Sent back to YouTube's own upload by hand.
+            DesktopTrackLog.log("'${song.title}' is pinned to YouTube's original by the listener")
+            emptyList()
+        } else {
+            available.filter {
+                it.config.kind != DesktopSourceKind.YOUTUBE && it.config.id != excludedSourceId
+            }
+        }
+        // Nothing outranks YouTube, so there is no race to run — this is the plain resolve.
+        if (higher.isEmpty() || youtube == null) {
+            return@runCatching DesktopLiveResolution(resolve(song, quality, excludedSourceId).getOrThrow())
+        }
+
+        // Both legs are parented to the registry's own scope rather than the caller's.
+        DesktopTrackLog.log(
+            "resolving '${song.title}' by '${song.artist}' — racing " +
+                higher.joinToString { it.descriptor.name } + " against YouTube",
+        )
+        if (song.isVideo) {
+            // A video upload is another recording, and can be another song altogether — the sources
+            // are never asked to stand in for one.
+            DesktopTrackLog.log("  this row is a video upload, so no source will be asked to match it")
+        } else {
+            DesktopTrackLog.log(
+                "  asking for: " + TrackMatcher.queries(TrackMatcher.targetOf(song)).joinToString(" | ").ifBlank { "(nothing)" }, // fork: the phone's matcher
+            )
+        }
+        val forkDirect = ForkDirectSource.active().also { if (it) ForkDirectSourceCheck.startLength(song) } // fork: Direct Source Stream's length and artist checks (ForkDirectSourceCheck)
+        val lookup = scope.async {
+            withTimeoutOrNull(SUBSTITUTE_TIMEOUT_MS) { firstSubstitute(higher, song, quality, forkDirect) } // fork: forkDirect
+        }
+        val fallback = scope.async { youtube.resolve(song, quality).getOrNull().also(ForkAddonFloorPc::seenYouTube) } // fork: YouTube's bitrate for the rulebook's lossy floor
+
+        val quick: DesktopStream? = if (ForkDirectSource.active()) ForkDirectSource.awaitAddon(lookup) else select { // fork: Direct Source Stream waits for the addons
+            lookup.onAwait { it }
+            // A YouTube leg that finished without a URL has not won anything.
+            fallback.onAwait { stream -> if (stream != null) null else lookup.await() }
+        }
+
+        if (quick != null) {
+            fallback.cancel()
+            DesktopTrackLog.log(
+                "substituted: '${song.title}' served by ${sourceNameFor(quick)} over YouTube" +
+                    " at ${quick.format.summary.ifBlank { "an unstated format" }}",
+            )
+            // Winning the race is not the same as being the best copy.
+            return@runCatching DesktopLiveResolution(quick, if (ForkDirectSource.active()) null else betterThan(quick, higher, song, quality)) // fork: Direct Source Stream keeps an addon's answer
+        }
+
+        val youtubeStream = fallback.await()
+            ?: lookup.await()
+            ?: error("No enabled music source could play this track")
+        // Still running means it lost the race rather than ran out of answers.
+        val pending = lookup.takeIf { it.isActive }
+        if (pending != null) {
+            DesktopTrackLog.log("'${song.title}' started on YouTube while the other sources keep looking")
+        }
+        DesktopLiveResolution(youtubeStream, pending)
+    }
+
+    /**
+     * A patient second look for a copy that beats the one now playing, or null when nothing could.
+     */
+    private fun betterThan(
+        playing: DesktopStream,
+        candidates: List<SourceAdapter>,
+        song: Song,
+        quality: String?,
+    ): Deferred<DesktopStream?>? {
+        // fork (PC-Continued 18b6b3ae): with Atmos wanted a lossless copy still leaves the mix question
+        // open, and every other source is asked, whatever its rung (ForkAtmos)
+        val chasingAtmos = ForkAtmos.wanted() && !ForkAtmos.isAtmos(playing)
+        ForkAddonFloorPc.lossyPass(playing, song.videoId, candidates, quality) { it.config }?.let { (sources, minRank) -> return if (sources.isEmpty()) null else scope.async { withTimeoutOrNull(UPGRADE_TIMEOUT_MS) { firstSubstitute(sources, song, quality, forkMinRank = minRank) } } } // fork: the rulebook's lossless pass after a lossy addon copy (8.2.1)
+        if (playing.format.isLossless && !chasingAtmos) return null
+        val winnerRank = configs().firstOrNull { it.id == playing.sourceId }?.kind?.rank
+            ?: DesktopSourceKind.YOUTUBE.rank
+        val better = if (chasingAtmos) {
+            candidates.filter { it.config.id != playing.sourceId }
+        } else {
+            candidates.filter { it.config.kind.rank < winnerRank }
+        }
+        if (better.isEmpty()) return null
+        DesktopTrackLog.log(
+            "still looking for a better copy of '${song.title}' from " +
+                better.joinToString { it.descriptor.name },
+        )
+        // The registry's own scope, like both legs of the race above: this outlives the call that
+        // started it by design.
+        return scope.async { withTimeoutOrNull(UPGRADE_TIMEOUT_MS) { firstSubstitute(better, song, quality) } }
+    }
+
+    /** The first usable stream from any of [sources], each asked in parallel. */
+    private suspend fun firstSubstitute(
+        sources: List<SourceAdapter>,
+        song: Song,
+        quality: String?,
+        forkDirect: Boolean = false, // fork: held to Direct Source Stream's checks, see openBest
+        forkMinRank: Int = 0, // fork: the rulebook's pass takes only copies this high (ForkAddonFloorPc)
+    ): DesktopStream? = coroutineScope {
+        val running = sources
+            .map { source ->
+                async { ForkRaceLane.miss(source.descriptor.name, song.title) { openBest(source, song, quality, forkDirect, forkMinRank = forkMinRank) } } // fork: forkDirect, forkMinRank; a lane that throws is that source's miss (ForkRaceLane)
+            }
+            .toMutableList()
+        // fork (PC-Continued 18b6b3ae): with Atmos wanted, a stereo copy that answers first is held for
+        // ForkAtmos.GRACE_MS while the others may still bring the immersive one
+        var held: DesktopStream? = null
+        var graceEndsAt = 0L
+        try {
+            ForkAddonCopyPc.asking(song.videoId) // fork: the progress row's "Asking your addons…" (editor.md §11 rule 6)
+            while (running.isNotEmpty()) {
+                val done = if (held == null) {
+                    select<Deferred<DesktopStream?>> {
+                        running.forEach { candidate -> candidate.onAwait { candidate } }
+                    }
+                } else {
+                    val left = graceEndsAt - System.currentTimeMillis()
+                    if (left <= 0L || ForkAtmos.mixEngaged) break
+                    withTimeoutOrNull(left) {
+                        select<Deferred<DesktopStream?>> {
+                            running.forEach { candidate -> candidate.onAwait { candidate } }
+                        }
+                    } ?: break
+                }
+                running -= done
+                val stream = done.await() ?: continue
+                if (!ForkAtmos.wanted() || ForkAtmos.isAtmos(stream)) return@coroutineScope stream
+                if (held == null) {
+                    held = stream
+                    graceEndsAt = System.currentTimeMillis() + ForkAtmos.GRACE_MS
+                    DesktopTrackLog.log(
+                        "holding ${stream.format.summary.ifBlank { "a stereo copy" }} of " +
+                            "'${song.title}' while the other sources look for Dolby Atmos",
+                    )
+                } else {
+                    held = betterOf(held, stream)
+                }
+            }
+            held
+        } finally {
+            running.forEach { it.cancel() }
+            ForkAddonCopyPc.asked(song.videoId) // fork
+        }
+    }
+
+    /** Whether a copy found after the fact is worth interrupting playback for. */
+    internal fun worthSwapping(candidate: DesktopStreamFormat, playing: DesktopStreamFormat?): Boolean {
+        // fork (PC-Continued c310d0e3): a swap interrupts the song, so it has to buy something. Any
+        // lossless copy used to be taken, an identical one included, so a second look could swap
+        // the playing FLAC for the same FLAC.
+        // fork (PC-Continued 18b6b3ae): Atmos is a mix, not a rung; an Atmos copy only gets this far with
+        // the setting on (playableHere), and one playing is not swapped for stereo
+        if (playing?.isDolbyAtmos == true) return false
+        if (candidate.isDolbyAtmos) return true
+        if (playing == null) return candidate.isLossless
+        if (candidate.isLossless != playing.isLossless) return candidate.isLossless
+        if (candidate.isLossless) {
+            val depthGain = candidate.bitDepth != null && playing.bitDepth != null &&
+                candidate.bitDepth > playing.bitDepth
+            val rateGain = candidate.sampleRateHz != null && playing.sampleRateHz != null &&
+                candidate.sampleRateHz > playing.sampleRateHz
+            val noDepthLoss = candidate.bitDepth == null || playing.bitDepth == null ||
+                candidate.bitDepth >= playing.bitDepth
+            val noRateLoss = candidate.sampleRateHz == null || playing.sampleRateHz == null ||
+                candidate.sampleRateHz >= playing.sampleRateHz
+            return (depthGain || rateGain) && noDepthLoss && noRateLoss
+        }
+        val gain = (candidate.kbps ?: return false) - (playing.kbps ?: return false)
+        return gain >= UPGRADE_MIN_GAIN_KBPS
+    }
+
+    /**
+     * A second look, asked from scratch once the first one has settled for nothing better.
+     *
+     * The live race deliberately takes the first copy that beats YouTube, so a slower lossless
+     * source can still be searching when a lossy one wins — and a source that answered HTTP 502
+     * that minute may well answer properly now. Mirrors Android's `SourceResolver.upgradeFor`.
+     */
+    suspend fun upgradeFor(
+        song: Song,
+        playing: DesktopStream?,
+        quality: String? = null,
+    ): DesktopStream? {
+        // This is an explicit second look. Empty catalogue answers and failed/expired stream URLs
+        // from the first pass must not make the retry a cache hit.
+        DesktopAddonSource.clearCompletedTrackCalls()
+        if (ForkNextRowPc.exhausted(song)) return null // fork: the song used up its next rows (8.1.4): what plays stays, no more searches
+        val chasingAtmos = ForkAtmos.wanted() && playing?.format?.isDolbyAtmos != true // fork (PC-Continued 18b6b3ae)
+        val playingRank = configs().firstOrNull { it.id == playing?.sourceId }?.kind?.rank
+            ?: DesktopSourceKind.YOUTUBE.rank
+        val forkPin = ForkSourcePins.of(song.videoId) // fork: an upgrade from a source the listener turned down is not one they asked for
+        ForkAddonFloorPc.lossyPass(playing, song.videoId, playbackAdapters(quality).filter { forkPin == null || it.config.id == forkPin }, quality) { it.config }?.let { (sources, minRank) -> return if (sources.isEmpty()) null else withTimeoutOrNull(UPGRADE_TIMEOUT_MS) { firstSubstitute(sources, song, quality, forkMinRank = minRank) } } // fork: the rulebook's lossless pass after a lossy addon copy (8.2.1)
+        val better = playbackAdapters(quality).filter {
+            (forkPin == null || it.config.id == forkPin) && // fork
+            it.config.kind != DesktopSourceKind.YOUTUBE &&
+                // fork: the immersive mix is asked of every other source, whatever its rung
+                (if (chasingAtmos) it.config.id != playing?.sourceId else it.config.kind.rank < playingRank)
+        }
+        if (better.isEmpty()) return null
+        DesktopTrackLog.log(
+            "asking ${better.joinToString { it.descriptor.name }} again for a better copy of " +
+                "'${song.title}'",
+        )
+        return withTimeoutOrNull(UPGRADE_TIMEOUT_MS) { firstSubstitute(better, song, quality) }
+    }
+
+    /** Whether a stream a source handed back can actually be played here. */
+    /**
+     * The best copy [source] can actually serve for [song], or null when it has none.
+     *
+     * More than one row is opened, because a catalogue that holds a track can still fail on the
+     * particular row matched first — and rows advertising the tier being asked for go first.
+     */
+    private suspend fun openBest(
+        source: SourceAdapter,
+        song: Song,
+        quality: String?,
+        forkDirect: Boolean = false, // fork: v1.9.1's Direct Source Stream checks (ForkDirectSourceCheck)
+        forkNoteHandoff: Boolean = true, // fork: false for a download's legs, which would overwrite what played the song
+        forkMinRank: Int = 0, // fork: the rulebook's pass takes only copies this high (ForkAddonFloorPc)
+    ): DesktopStream? {
+        val matches = source.matches(song).let { if (forkDirect) ForkDirectSourceCheck.strict(source.descriptor.name, it, song) else it } // fork: held to the length tolerance and a credited artist
+        if (matches.isEmpty()) {
+            // A leg cancelled by a sibling winning the race has not missed anything.
+            if (currentCoroutineContext().isActive) {
+                DesktopTrackLog.log("${source.descriptor.name} has no copy of '${song.title}'")
+            }
+            return null
+        }
+        val wantsLossless = ceiling(quality) == DesktopAudioQuality.LOSSLESS
+        var settleFor: DesktopStream? = null
+        for (match in ForkDesktopAddonLimits.cachedFirst(source.config, ForkNextRowPc.left(song, source.config.id, preferred(matches, song, wantsLossless))).take(STREAM_ATTEMPTS)) { // fork: cached rows first within a tier; a row refused for the song passed over (rulebook 8.1.4)
+            val stream = source.resolve(match, quality).getOrNull()?.let(ForkNextRowPc::asAnnounced) ?: continue // fork: asAnnounced, an HLS/DASH row plays from its own URL (rulebook 8.1.5 rule 6, case 1)
+            ForkNextRowPc.opened(stream.url, source.config.id, match.videoId) // fork: which row this URL came from, for a refusal (rulebook 8.1.4)
+            if (ForkNextRowPc.refusesManifest(song, source.config, stream)) { if (ForkNextRowPc.exhausted(song)) break else continue } // fork: a file's row answering a manifest is refused, the next row opens (rulebook 8.1.5 rule 6, case 2)
+            if (!playableHere(source, stream)) continue
+            if (!ForkAddonFloorPc.admits(source.config, stream, forkMinRank, floor = forkNoteHandoff)) continue // fork: the rulebook's lossy floor inside the race, and the pass's rank (8.2.1); a download's legs keep their own rule
+            if (forkDirect && ForkDirectSourceCheck.cutShort(source.descriptor.name, match, stream, song)) continue // fork: a preview or cut-off file is not the recording
+            if (forkNoteHandoff && !ForkNextRowPc.assembles(song, source.config, stream)) { if (ForkNextRowPc.exhausted(song)) break else continue } // fork: an HLS/DASH row put together into one file, or refused like a bad fit (rulebook 8.1.5 rule 5)
+            if (forkNoteHandoff) ForkHandoffDesktop.noteOpened(song, source.config.id, match.videoId) // fork: which row this source served, for the handoff note
+            val served = stream.format
+            if (!wantsLossless || served.isLossless || served.isDolbyAtmos) {
+                DesktopTrackLog.log(
+                    "${source.descriptor.name} matched '${match.title}' by '${match.artist}'" +
+                        " → ${served.summary.ifBlank { "an unstated format" }}",
+                )
+                return stream
+            }
+            DesktopTrackLog.log(
+                "${source.descriptor.name} offered ${served.summary.ifBlank { "an unstated format" }}" +
+                    " for '${match.title}'; looking further",
+            )
+            // The floor is the best of what was refused, not the first of it.
+            settleFor = betterOf(settleFor, stream)
+        }
+        if (settleFor == null && currentCoroutineContext().isActive) {
+            DesktopTrackLog.log("${source.descriptor.name} matched '${song.title}' but returned no stream")
+        }
+        return settleFor
+    }
+
+    /** The matching rows in the order they are worth opening. */
+    internal fun preferred(matches: List<Song>, target: Song, wantsLossless: Boolean): List<Song> {
+        val sameLength = matches.filter { TrackMatcher.withinSeconds(it, TrackMatcher.targetOf(target), SAME_RECORDING_SEC) } // fork: the phone's matcher
+        val eligible = sameLength.ifEmpty { matches }
+        // fork (PC-Continued e16ed1f8): an Atmos mix is only ever its own row, so with Atmos wanted those
+        // rows go first (with the setting off the order is as before)
+        // Only asked when there is an Atmos row to put first: wanted() probes FFmpeg for E-AC-3, and a
+        // plain ranking has no reason to load the codecs (it made three ranking tests need FFmpeg).
+        val ranked = if (eligible.any { it.sourceQuality == DesktopModuleSource.DOLBY } && ForkAtmos.wanted()) {
+            val immersiveFirst = eligible.sortedByDescending { it.sourceQuality == DesktopModuleSource.DOLBY }
+            if (immersiveFirst.firstOrNull()?.sourceQuality == DesktopModuleSource.DOLBY) return immersiveFirst
+            eligible
+        } else {
+            eligible
+        }
+        if (!wantsLossless) return ranked
+        // Stable, so the confidence order the matcher produced survives inside each tier.
+        return ranked.sortedByDescending { it.sourceQuality == DesktopModuleSource.LOSSLESS }
+    }
+
+    /** Which of two renditions of the same recording is the better one. */
+    private fun betterOf(current: DesktopStream?, candidate: DesktopStream): DesktopStream {
+        val held = current ?: return candidate
+        val a = candidate.format
+        val b = held.format
+        // fork (PC-Continued 18b6b3ae): Atmos before lossless; an Atmos copy only gets here with the setting on
+        if (a.isDolbyAtmos != b.isDolbyAtmos) return if (a.isDolbyAtmos) candidate else held
+        if (a.isLossless != b.isLossless) return if (a.isLossless) candidate else held
+        if (a.isLossless) return if (ForkLosslessRank.prefersCandidate(a, b)) candidate else held // fork: depth, then rate (FLAC states no bitrate)
+        return if ((a.kbps ?: 0) > (b.kbps ?: 0)) candidate else held
+    }
+
+    private fun playableHere(source: SourceAdapter, stream: DesktopStream): Boolean {
+        if (ForkAtmos.isAtmos(stream) && !DesktopCodecs.supportsDolbyAtmos) { // fork: the format's flag too
+            DesktopTrackLog.log(
+                "${source.descriptor.name} offered a Dolby Atmos rendition, " +
+                    "which this build has no E-AC-3 decoder for",
+            )
+            return false
+        }
+        if (ForkAtmos.isAtmos(stream) && !DesktopAddonSettings.dolbyAtmosEnabled) { // fork
+            DesktopTrackLog.log(
+                "${source.descriptor.name} offered a Dolby Atmos rendition, which is switched off",
+            )
+            return false
+        }
+        return true
+    }
+
+    /** Whether this row has a YouTube upload behind it to go back to. */
+    fun hasYouTubeOriginal(song: Song): Boolean =
+        DesktopAddonSource.parseTrack(song.videoId) == null &&
+            DesktopModuleSource.parseTrack(song.videoId) == null &&
+            !song.videoId.startsWith("jiosaavn:") &&
+            song.videoId.isNotBlank()
+
+    /** The configured source a stream came from, for a log line. */
+    internal fun sourceNameFor(stream: DesktopStream): String =
+        configs().firstOrNull { it.id == stream.sourceId }?.displayName ?: "a configured source"
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** How long the live path waits on the sources before starting on whatever YouTube has. */
+    private const val SUBSTITUTE_TIMEOUT_MS = 20_000L
+
+    /**
+     * The patient second look's budget. Longer than the race's, because nobody is waiting on the
+     * first note by then and a cold addon routinely needs more than one call to settle.
+     */
+    private const val UPGRADE_TIMEOUT_MS = 90_000L
+
+    /** How many matched rows are opened before a source is written off. */
+    private const val STREAM_ATTEMPTS = 3
+
+    /** The runtime agreement that says two rows are the same recording. */
+    private const val SAME_RECORDING_SEC = 2
+
+    /** The smallest bitrate gain worth a break in the audio for. */
+    private const val UPGRADE_MIN_GAIN_KBPS = 96
+
+    /** The ceiling a call is made under: an explicit override, else the stored rung. */
+    internal fun ceiling(qualityOverride: String?): DesktopAudioQuality =
+        qualityOverride?.let { override ->
+            DesktopAudioQuality.entries.firstOrNull { it.name.equals(override, ignoreCase = true) }
+        } ?: DesktopPersistence().audioQuality()
+
+    private fun youtubeCeiling(qualityOverride: String?): Int = ceiling(qualityOverride).maxKbps
+}

@@ -11,7 +11,7 @@ import java.util.Locale
  * call site for why Spotify's Canvas gets the periodic re-tint and the other
  * three don't.
  */
-enum class CanvasSource { SPOTIFY, APPLE, OTHER }
+enum class CanvasSource { SPOTIFY, APPLE, OTHER, BACKDROP, VIDEO; val fillsPhone: Boolean get() = this == SPOTIFY || this == BACKDROP || this == VIDEO } // fork: BACKDROP (a 9:16 clip from the Navidrome server), VIDEO (a loop cut from the song's music video, ForkVideoCanvas), fillsPhone (drawn as the whole phone background like Spotify's Canvas)
 
 /**
  * A looping video that stands in for a track's cover art — what Spotify calls
@@ -30,6 +30,8 @@ data class CanvasArtwork(
     val artist: String? = null,
     val album: String? = null,
     val source: CanvasSource = CanvasSource.OTHER,
+    /** fork: for a [CanvasSource.BACKDROP], the clip the cover square plays where the backdrop can't fill the screen (null = the still cover). */
+    val sleeveUrl: String? = null,
     /**
      * The same clip framed 3:4, when the provider has one. Only the phone
      * player takes it (it runs the clip under the whole screen); everywhere
@@ -50,7 +52,7 @@ data class CanvasArtwork(
      */
     fun matches(wantTitle: String, wantArtist: String, wantAlbum: String?): Boolean {
         val titleOk = title == null || wantTitle.isBlank() ||
-            title.normalizeForMatch() == wantTitle.normalizeForMatch()
+            titlesMatch(title, wantTitle) // fork: was normalizeForMatch() ==, which folds a non-Latin title to "" on both sides
 
         val titleArtists = splitArtists(wantArtist)
         val ourArtists = splitArtists(artist.orEmpty())

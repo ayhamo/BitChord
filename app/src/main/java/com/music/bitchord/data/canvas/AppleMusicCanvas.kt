@@ -44,7 +44,8 @@ object AppleMusicCanvas {
     }
 
     fun search(title: String, artist: String, album: String?): CanvasArtwork? {
-        val bearer = token() ?: return null
+        @Suppress("NAME_SHADOWING") val title = appleTitle(title) // fork: YouTube's bracketed tags leave the term and the score (canvas.md §3 rule 12)
+        val bearer = token() ?: return ForkCanvasLookup.coolingDown("Apple Music: no token", retryTokenAfterMs) // fork: was `return null`; no token means the scrape is backing off until then
 
         // The catalog search is term-based, so fold everything we know into
         // the term — an artist name alone pulls in their whole discography and
@@ -115,7 +116,7 @@ object AppleMusicCanvas {
      * search result, so there is no second lookup to resolve an id first.
      */
     fun searchAlbum(album: String, artist: String): CanvasArtwork? {
-        val bearer = token() ?: return null
+        val bearer = token() ?: return ForkCanvasLookup.coolingDown("Apple Music: no token", retryTokenAfterMs) // fork: was `return null`; no token means the scrape is backing off until then
         val term = if (album.contains(artist, ignoreCase = true)) album else "$artist $album"
 
         val url = "$AMP/$storefront/search".toHttpUrl().newBuilder()
@@ -203,8 +204,8 @@ object AppleMusicCanvas {
 
         var score = 10
 
-        val wantTitle = title.normalizeForMatch()
-        val hitTitle = hitName.normalizeForMatch()
+        val wantTitle = title.normalizeTitleForMatch().ifEmpty { return null } // fork: was normalizeForMatch(), "" for a non-Latin title (and "".contains("") scored it)
+        val hitTitle = hitName.normalizeTitleForMatch() // fork: was normalizeForMatch()
         score += when {
             hitTitle == wantTitle -> 15
             hitTitle.contains(wantTitle) || wantTitle.contains(hitTitle) -> 7
@@ -360,7 +361,7 @@ object AppleMusicCanvas {
     private fun token(): String? {
         val now = System.currentTimeMillis()
         cachedToken?.let { if (now < tokenExpiresAtMs - 60_000) return it }
-        if (now < retryTokenAfterMs) return null
+        if (now < retryTokenAfterMs) return forkBackupToken(now) // fork: the last good token while a scrape is backing off
 
         val html = canvasGet(WEB_PLAYER, mapOf("User-Agent" to CANVAS_UA))
         val scripts = html?.let {
@@ -368,6 +369,7 @@ object AppleMusicCanvas {
                 .findAll(it).map(MatchResult::value).distinct().toList()
         }.orEmpty()
 
+        var forkFallback: Pair<String, Long>? = null // fork: rule 3.1, an unlabelled token only once no bundle has the web player's own
         for (path in scripts) {
             val script = canvasGet("https://music.apple.com$path", mapOf("User-Agent" to CANVAS_UA))
                 ?: continue
@@ -384,19 +386,42 @@ object AppleMusicCanvas {
             // The web player's own token first; anything else is a guess kept
             // only so a change in how Apple labels it isn't fatal.
             val (jwt, expiresAt) = candidates.firstOrNull { isWebPlayerToken(it.first) }
-                ?: candidates.first()
+                ?: run { if (forkFallback == null) forkFallback = candidates.first(); null } ?: continue // fork: was `?: candidates.first()`, a guess taken before the later bundles were read
             cachedToken = jwt
             tokenExpiresAtMs = expiresAt
+            ForkAppleTokenBackup.save(jwt, expiresAt) // fork: kept on disk as the backup
             Log.d(TAG, "web player token good until ${java.util.Date(expiresAt)}")
             return jwt
         }
 
+        forkFallback?.let { (jwt, expiresAt) -> return forkKeepToken(jwt, expiresAt) } // fork: no bundle had the web player's own: the first unexpired one
         Log.w(TAG, "no usable web player token in ${scripts.size} bundle(s); backing off")
         retryTokenAfterMs = now + TOKEN_RETRY_MS
-        return null
+        return forkBackupToken(now) // fork: the last good token, when it is still valid
+    }
+
+    /** Fork: [token]'s unlabelled fallback, kept as a scraped token is (rule 3.1: only after every bundle was read). */
+    private fun forkKeepToken(jwt: String, expiresAt: Long): String {
+        cachedToken = jwt
+        tokenExpiresAtMs = expiresAt
+        ForkAppleTokenBackup.save(jwt, expiresAt)
+        Log.d(TAG, "web player token (unlabelled) good until ${java.util.Date(expiresAt)}")
+        return jwt
+    }
+
+    /** Fork: [ForkAppleTokenBackup]'s saved token, made the current one; null when there is none. */
+    private fun forkBackupToken(now: Long): String? {
+        val (jwt, expiresAt) = ForkAppleTokenBackup.load(now, rejected) ?: return null
+        cachedToken = jwt
+        tokenExpiresAtMs = expiresAt
+        Log.d(TAG, "using the saved web player token, good until ${java.util.Date(expiresAt)}")
+        return jwt
     }
 
     private const val TOKEN_RETRY_MS = 30L * 60 * 1000
+
+    /** Fork: an authenticated amp-api read with the web player token, for Apple's audio analysis (ForkAppleAnalysisStore.ampGet). */
+    fun forkAmpGet(url: String): String? = token()?.let { get(url, it) }
 
     /**
      * An authenticated catalog read. A 401 means the token we picked out of
@@ -414,8 +439,10 @@ object AppleMusicCanvas {
                     response.isSuccessful -> response.body?.string()
                     response.code == 401 -> {
                         Log.w(TAG, "token rejected by the catalog API; will re-scrape")
+                        ForkCanvasLookup.fail("Apple Music: token refused (401)") // fork
                         synchronized(this) {
                             rejected += bearer
+                            ForkAppleTokenBackup.forget(bearer) // fork
                             if (cachedToken == bearer) {
                                 cachedToken = null
                                 tokenExpiresAtMs = 0L
@@ -423,10 +450,10 @@ object AppleMusicCanvas {
                         }
                         null
                     }
-                    else -> null
+                    else -> null.also { if (response.code != 404) ForkCanvasLookup.fail("Apple Music: http ${response.code}") } // fork: a 404 is an answer
                 }
             }
-        }.getOrNull()
+        }.onFailure { ForkCanvasLookup.fail("Apple Music: ${it.message}") }.getOrNull() // fork: + onFailure
     }
 
     /** The web player's token names itself in the header `kid` and payload `iss`. */

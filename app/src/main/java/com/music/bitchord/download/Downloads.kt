@@ -166,6 +166,12 @@ object Downloads {
     private val running = LinkedHashMap<String, Job?>()
 
     /**
+     * fork: the claims in [running] that belong to a [downloadNow] batch (a playlist check's own
+     * job), not to [DownloadService]. The service going away says nothing about those. Guarded by [lock].
+     */
+    private val batchClaims = HashSet<String>()
+
+    /**
      * Where the decision to accept a download is made.
      *
      * Deliberately not the caller's thread, which is the UI thread for every
@@ -336,8 +342,10 @@ object Downloads {
             // operations leaves recoverable work, never an invisible queued row.
             pendingJobs[id] = PendingDownload.from(song, from)
             persistPendingLocked()
+            // fork: published under the lock [cancel] takes (Desktop Revived 8bb8152d): after it, a
+            // cancel in between found no row and this "Queued" then stayed with nothing to run it.
+            _active.update { it + (id to DownloadState.Queued) }
         }
-        _active.update { it + (id to DownloadState.Queued) }
         DownloadSession.queued(song, from)
         // Marked before the recovery work is enqueued, so the worker it starts
         // sees this process already starting the service (see
@@ -401,11 +409,11 @@ object Downloads {
     fun cancel(videoId: String) {
         val job = synchronized(lock) {
             pending.remove(videoId)
+            clear(videoId) // fork: under the lock, as enqueue publishes its row: after it, a tap again in between lost its Queued row
             if (videoId !in running) return@synchronized null
             running.remove(videoId)
         }
         job?.cancel()
-        clear(videoId)
         // A download the user called off is not something they need reminding to
         // check on, so it leaves the manager rather than sitting in it as a
         // permanent "cancelled" row.
@@ -438,6 +446,7 @@ object Downloads {
                     false
                 } else {
                     running[id] = null
+                    batchClaims += id // fork
                     true
                 }
             }
@@ -470,6 +479,7 @@ object Downloads {
         } finally {
             claimed.forEach { song ->
                 val id = song.videoId
+                synchronized(lock) { batchClaims -= id } // fork
                 onIdle(id)
                 // A failure stays up to be read; a track this batch never got
                 // to the end of has nothing to report.
@@ -661,6 +671,9 @@ object Downloads {
      * would take it out of that release as well.
      */
     suspend fun deleteCollection(context: Context, id: String): Boolean {
+        // fork: what is still queued or running for it goes first: left alone, a "Download" half-way
+        // through kept going after the delete and its tracks came back with nothing listing them.
+        inFlightOnlyIn(id, _collections.value, _requested.value[id].orEmpty(), _active.value).forEach(::cancel)
         // Deleting the liked songs while they are kept downloaded would have
         // the next check fetch every one of them again. Taking them off the
         // device says the listener no longer wants that, so it ends here.
@@ -1101,8 +1114,12 @@ object Downloads {
     }
 
     /** [videoId] is finished, one way or another, and no longer holds a worker. */
-    internal fun onIdle(videoId: String) {
-        synchronized(lock) { running.remove(videoId) }
+    internal fun onIdle(videoId: String, job: Job? = null) { // fork: + job
+        // fork: given [job], only that job's own claim (Desktop Revived 8bb8152d's onIdle, the PC's
+        // own fix). A track cancelled and tapped again at once is claimed anew by another worker
+        // while the old job is still unwinding; that job's onIdle then took the new claim away,
+        // so the new download could no longer be cancelled and a third tap started a second copy.
+        synchronized(lock) { if (job == null || running[videoId] === job) running.remove(videoId) }
     }
 
     /** Whether anything is still queued or in flight — see [DownloadService]'s workers. */
@@ -1125,17 +1142,19 @@ object Downloads {
      * (see [downloadNow]) has nowhere to be restored from and is reported as
      * interrupted as before.
      */
-    internal fun onStopped(context: Context) {
+    internal fun onStopped(context: Context, reason: String = STOPPED_BY_ANDROID, forkRefused: Boolean = false) { // fork: + reason, + forkRefused (ForkDownloadHelpers.forkRecoverable)
         val (recoverable, abandoned) = synchronized(lock) {
+            // fork: a [downloadNow] batch's claims belong to its own job, not to this service, and stay ([batchClaims])
+            val services = running.keys.filter { it !in batchClaims }
             val ids = LinkedHashSet(pending.keys)
-            ids += running.keys
+            ids += services
             pending.clear()
-            running.clear()
+            services.forEach(running::remove) // fork: was running.clear()
             // Restore the queue in the journal's order. pendingJobs is a
             // LinkedHashMap and survives both this call and process death, so
             // the restarted drain picks up where this one stopped rather than
             // in whatever order the old workers happened to be holding.
-            val durable = recoverableDownloads(ids, pendingJobs)
+            val durable = forkRecoverable(ids, pendingJobs, forkRefused) // fork: was recoverableDownloads(ids, pendingJobs); none when Android refused the foreground
             durable.forEach { job -> pending[job.videoId] = job.toSong() }
             durable to (ids - durable.map { it.videoId }.toSet())
         }
@@ -1147,8 +1166,11 @@ object Downloads {
             scheduleRecovery(context.applicationContext)
             Log.d(TAG, "kept ${recoverable.size} interrupted download(s) for recovery")
         }
-        abandoned.forEach { fail(it, "Download stopped — tap to retry") }
+        abandoned.forEach { fail(it, reason) } // fork: the fork's reason (was "Download stopped — tap to retry")
     }
+
+    /** fork: [onStopped]'s reason when no context is at hand to read the translated one. */
+    internal const val STOPPED_BY_ANDROID = "Stopped by Android; tap to retry"
 
     /**
      * Fetch one track, start to finish.
@@ -1192,7 +1214,7 @@ object Downloads {
             DownloadSession.retitle(id, plan.track)
             transfer(context, song, plan)
         } catch (e: CancellationException) {
-            clear(id)
+            _active.update { if (it[id] is DownloadState.Failed || it[id] is DownloadState.Queued) it else it - id } // fork: was clear(id); keeps [onStopped]'s "tap to retry", and the Queued row of the same song tapped again while this job unwinds
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "download failed for $id: ${e.message}", e)

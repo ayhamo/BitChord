@@ -18,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight // fork
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
@@ -758,6 +759,7 @@ internal fun InlineQueue(
                         visibility = standaloneVisibility[section]) {
                         sectionHeading(section, false, visible)
                     }
+                    if (section == QueueSection.AUTOPLAY && visible) forkQueueChips(queue, currentIndex, controlsLocked) // fork: YouTube Music's queue chips over AutoPlay
                     queueSection(sectionRows.getValue(section), section, drag, controlsLocked, jumpTo, onSongMenu,
                         swipesEnabled, reduceAnimation, animateRowPlacement, canCommitSwipe, commitSwipe,
                         selectionState, ready = !presentationPending)
@@ -782,6 +784,7 @@ internal fun InlineQueue(
                     )
                 }
             }
+            Box(Modifier.matchParentSize()) { com.music.bitchord.ui.components.ForkScrollbar(listState, Modifier.align(Alignment.CenterEnd).fillMaxHeight()) } // fork: the PC's overlay scrollbar (PC-Continued e16ed1f8); nothing on the phone
             // A sibling of the source: the list scrolls behind the bar, never captures it.
             Column(
                 Modifier

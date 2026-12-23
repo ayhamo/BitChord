@@ -148,6 +148,10 @@ object Http {
         chain.proceed(request)
     }
 
+    /** fork: set by the app (Navidrome's login for its own API and x-clip backdrops); read per request. */
+    @Volatile
+    var forkInterceptor: okhttp3.Interceptor? = null
+
     /**
      * The dispatcher's thread pool, which nothing outside this object can shut down.
      *
@@ -193,6 +197,7 @@ object Http {
         .proxySelector(ProxyRouter.selector)
         .proxyAuthenticator(ProxyRouter.proxyAuthenticator)
         .addInterceptor(ProxyRouter.failClosedInterceptor)
+        .addInterceptor(ForkAppleBackoff.interceptor) // fork: one pause for all Apple requests after a 429 (ForkAppleBackoff)
         .apply { if (USAGE_LOGGING_ENABLED) addNetworkInterceptor(usageInterceptor) }
         .build()
 
@@ -212,6 +217,7 @@ object Http {
      */
     val client: OkHttpClient = baseClient.newBuilder()
         .addInterceptor(webDavInterceptor)
+        .addInterceptor { chain -> forkInterceptor?.intercept(chain) ?: chain.proceed(chain.request()) } // fork: on the credentialed client only, beside upstream's WebDAV one
         .build()
 
     /**

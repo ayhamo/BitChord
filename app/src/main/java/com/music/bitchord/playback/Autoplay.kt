@@ -100,12 +100,19 @@ suspend fun loadAutoplayTracks(
     existing: List<Song>,
     seedSong: Song,
     limit: Int = MAX_QUEUED_AUTOPLAY,
+    forkStation: Boolean = false, // fork: asked for by "Start radio", not AutoPlay
 ): Result<List<Song>> {
-    val seed = youtubeSeedFor(seedSong) ?: return Result.success(emptyList())
+    if (com.music.bitchord.data.navidrome.NavidromeSettings.isNavidromeId(seedSong.videoId) && com.music.bitchord.data.navidrome.NavidromePlatform.offline.value) return Result.success(emptyList()) // fork: offline the queue ends with what is kept (the server's songs wouldn't play), as on the PC
+    if (forkStation && com.music.bitchord.data.navidrome.NavidromeSettings.isNavidromeId(seedSong.videoId)) return com.music.bitchord.data.navidrome.NavidromeRepository.instantMix(seedSong)
+    // fork: a Navidrome song's AutoPlay comes from the same library, not a YouTube radio
+    val forkServerSong = com.music.bitchord.data.navidrome.NavidromeSettings.isNavidromeId(seedSong.videoId)
+    val seed = if (forkServerSong) seedSong.videoId else youtubeSeedFor(seedSong) ?: return Result.success(emptyList())
     // A music video plays on with music videos, as YouTube Music does — unless
     // they would only be converted again, when the station's songs are the answer.
-    val videos = seedSong.isVideo && seed == seedSong.videoId && !MusicOnlyPlayback.isActive()
-    val related = YtMusicRepository.radio(seed, preferVideo = videos).getOrElse { return Result.failure(it) }
+    val videos = !forkServerSong && seedSong.isVideo && seed == seedSong.videoId && !MusicOnlyPlayback.isActive()
+    val related = (if (forkStation) null else ForkQueueChips.stationFor(seedSong, existing, limit, videos)) // fork: a picked queue chip's songs, ahead of the radio
+        ?: (if (forkServerSong) com.music.bitchord.data.navidrome.NavidromeRepository.related(seedSong) else YtMusicRepository.radio(seed, preferVideo = videos)).getOrElse { return Result.failure(it) }
+            .let { radio -> (if (forkStation) null else ForkQueueChips.stationFor(seedSong, existing, limit, videos)) ?: radio } // fork: a chip picked while the radio was asked wins over its answer
     val extra = QueueBuilder.extend(existing, related, limit, preferVideos = videos)
     if (extra.isEmpty()) return Result.success(emptyList())
 

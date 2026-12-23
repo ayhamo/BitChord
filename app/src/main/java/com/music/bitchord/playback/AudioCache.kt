@@ -466,7 +466,7 @@ object AudioCache {
                 when {
                     rendition != null -> "$videoId#$rendition"
                     SourceResolver.canSubstituteForYouTube() ->
-                        "$videoId#alt${atmosKeySuffix()}".let { completeSibling(videoId, it) ?: it }
+                        "$videoId#alt${atmosKeySuffix()}${com.music.bitchord.fork.ForkAddonQualityKey.suffix()}".let { completeSibling(videoId, it) ?: it } // fork: the addon quality picks are part of the key (rulebook 8.4.2)
                     else -> completeSibling(videoId, videoId) ?: videoId
                 }
             }
@@ -483,7 +483,7 @@ object AudioCache {
                     // shared one may hold the Atmos mix the addon used to send
                     // for it — see [SourceResolver.MIX_PARAM].
                     val stereo = uri.getQueryParameter(SourceResolver.MIX_PARAM) == SourceResolver.MIX_STEREO
-                    val base = if (stereo) "$source|$track#stereo" else "$source|$track"
+                    val base = (if (stereo) "$source|$track#stereo" else "$source|$track") + com.music.bitchord.fork.ForkAddonQualityKey.rowSuffix(source) // fork: the addon's quality pick is part of the key (rulebook 8.4.2)
                     QualityUpgrade.cacheTag(uri)?.let { "$base#$it" } ?: base
                 } else {
                     null
@@ -552,6 +552,8 @@ object AudioCache {
      * this one, and a track replayed from disk after a restart is never
      * resolved at all.
      */
+    internal fun forkMetaOf(uri: Uri, name: String): String? = if (!::cache.isInitialized) null else runCatching { cache.getContentMetadata(keyFactory.buildCacheKey(DataSpec(uri))).get(name, null as String?) }.getOrNull() // fork: ForkAddonFloorPhone reads which addon a cached copy came from
+
     fun originOf(uri: Uri): Origin? {
         if (!::cache.isInitialized || uri.scheme != "bitchord") return null
         val key = keyFactory.buildCacheKey(DataSpec(uri))
@@ -760,6 +762,7 @@ object AudioCache {
     fun recordServed(spec: DataSpec, servedUrl: String) {
         if (!::cache.isInitialized) return
         if (spec.uri.scheme != "bitchord") return
+        if (com.music.bitchord.fork.ForkManifestOpen.skipsCache(spec.uri.toString()) || StreamContainer.isManifest(servedUrl)) return // fork: an open that bypasses the cache tags no entry (rulebook 8.1.6, audit 2026-11-26 2b #5)
         val mediaId = mediaIdIn(spec.uri) ?: return
         val key = spec.key ?: keyFactory.buildCacheKey(spec)
         val origin = originOf(spec.uri, mediaId, servedUrl)
@@ -790,6 +793,7 @@ object AudioCache {
                     if (usedByPlayback) mutations.set(META_PLAYBACK, "1") else mutations.set(META_ANALYSIS, "1")
                     if (played) mutations.set(META_PLAYED, "1")
                     describe(mutations, song, spec.uri)
+                    com.music.bitchord.fork.ForkAddonFloorPhone.tagSource(mutations, spec.uri, mediaId) // fork: which addon wrote it (rulebook 8.2.1's pass after a cached copy)
                 },
             )
         }.onFailure {
@@ -1196,9 +1200,10 @@ object AudioCache {
 
             override fun open(dataSpec: DataSpec): Long {
                 val scheme = dataSpec.uri.scheme
-                activeDs = if (scheme == "file" || scheme == "content") {
+                activeDs = if (scheme == "file" || scheme == "content" || com.music.bitchord.data.navidrome.NavidromeRadio.isStream(dataSpec.uri.toString()) || com.music.bitchord.fork.ForkManifestOpen.skipsCache(dataSpec.uri.toString())) { // fork: a live radio stream isn't cached; nor a manifest reopen (ForkManifestOpen)
                     upstreamDs
                 } else {
+                    com.music.bitchord.fork.ForkPreload.yieldTo(dataSpec.uri) // fork: a server song's pre-load lets go of its cache entry
                     settleDirectEntry(dataSpec.uri)
                     cacheDs
                 }
@@ -1338,6 +1343,8 @@ object AudioCache {
         upstreamFactory = factory
     }
 
+    internal fun forkReadAhead(): CacheDataSource? = upstreamFactory?.let { readAheadCacheFactory(it).createDataSource() } // fork: ForkPreload
+
     /**
      * A reader over [videoId]'s YouTube Opus, for the lyrics share video to
      * cut the song's audio from — and the URI to open it with.
@@ -1409,6 +1416,7 @@ object AudioCache {
         // typically a good deal closer than googlevideo anyway.
         //
         val videoIds = mediaIds.filter { SourceRegistry.parseTrackKey(it) == null }
+            .filterNot(com.music.bitchord.fork.ForkPreload::skipsReadAhead) // fork
             // A track already on disk needs no reading ahead, and read-ahead
             // speaks only to googlevideo: warming one would spend mobile data
             // fetching a second copy of a file the listener deliberately saved,
@@ -1526,7 +1534,7 @@ object AudioCache {
         val id = upcoming.mediaId
         // A source-backed row resolves through its own source when opened, and
         // a downloaded or reverted track never reads this entry at all.
-        if (SourceRegistry.parseTrackKey(id) != null || id in Downloads.saved.value || OriginalVersion.isPinned(id)) {
+        if (SourceRegistry.parseTrackKey(id) != null || id in Downloads.saved.value || OriginalVersion.isPinned(id) || com.music.bitchord.fork.ForkPreload.skipsReadAhead(id)) { // fork: skipsReadAhead, a server's song isn't in any catalogue
             directJob = null
             return
         }
@@ -1686,6 +1694,7 @@ object AudioCache {
     }
 
     suspend fun warmRange(uri: Uri, position: Long, length: Long) {
+        if (com.music.bitchord.fork.ForkManifestOpen.skipsCache(uri.toString())) return // fork: a manifest is never written to the audio cache (rulebook 8.1.6, ForkManifestOpen)
         val key = keyFactory.buildCacheKey(DataSpec(uri))
         fetch(key, uri, position, length)
     }
@@ -1956,6 +1965,17 @@ object AudioCache {
                         want,
                         /* pinKey = */ false,
                     )
+                }
+                if (alignmentPrefixBytes(videoId) < MIN_ALIGNMENT_PREFIX_BYTES) {
+                    // fork: still nothing, because the player holds this song's entry (it reads the next song
+                    // as soon as the playing one is buffered) and a write to a held entry lands nowhere: the
+                    // same Opus under a key of its own (ForkAnalysisCopy).
+                    val copy = com.music.bitchord.playback.smart.ForkAnalysisCopy.keyFor(videoId)
+                    if (clearPartialHead(copy, want)) {
+                        fetch(cacheKey = copy, uri = Uri.parse(AutomixAnalysisSource.opusUri(videoId)), position = 0, length = want, pinKey = true)
+                    }
+                    if (total > 0 && cache.getCachedBytes(copy, 0, 1) > 0) recordContentLength(copy, total) // not on an empty entry
+                    renditionKeys.remove(videoId) // the key list is memoized; it has a new key now
                 }
                 if (total > 0) recordContentLength(videoId, total)
                 val held = alignmentPrefixBytes(videoId)

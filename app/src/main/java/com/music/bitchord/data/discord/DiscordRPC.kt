@@ -86,7 +86,7 @@ class DiscordRPC(
         val buttonsList = mutableListOf<Pair<String, String>>()
         if (button1Visible) {
             val resolvedText = buttonLabel(button1Text, DEFAULT_BUTTON_1, song)
-            buttonsList.add(resolvedText to watchUrl(song))
+            buttonsList.add(resolvedText to com.music.bitchord.data.navidrome.NavidromeDiscordCover.listenUrl(song)) // fork: was watchUrl(song), a dead link for a server's song
         }
         if (button2Visible) {
             val resolvedText = buttonLabel(button2Text, DEFAULT_BUTTON_2, song)
@@ -106,7 +106,7 @@ class DiscordRPC(
             name = name,
             details = songTitleWithRate,
             state = song.artist,
-            detailsUrl = watchUrl(song),
+            detailsUrl = com.music.bitchord.data.navidrome.NavidromeDiscordCover.listenUrl(song), // fork: was watchUrl(song)
             // Asked for at a size Discord's own card actually draws — the row
             // thumbnail our lists use is 160px and reads soft blown up to the
             // 96dp sleeve in a presence card.
@@ -114,11 +114,7 @@ class DiscordRPC(
             // A track with no artwork — or with artwork Discord can't reach,
             // which is anything that isn't an http URL — sends none, and Discord
             // draws the BitChord application's own icon in its place.
-            // Discord fetches it with no fallback, so a YouTube cover goes at
-            // the size every video has rather than one an old upload 404s on.
-            largeImage = song.artworkAt(ART_PX)
-                ?.let { youTubeThumbnailFallback(it) ?: it }
-                ?.takeIf { it.startsWith("http") }
+            largeImage = com.music.bitchord.data.navidrome.NavidromeDiscordCover.coverFor(song, ART_PX)?.let { youTubeThumbnailFallback(it) ?: it } // fork: only a public cover; a server song gets its YouTube / iTunes one (waits ≤ 3 s; this job is cancelled by the next push)
                 ?.let(RpcImage::ExternalImage),
             smallImage = null,
             // The card's optional third information line. Kept absent for

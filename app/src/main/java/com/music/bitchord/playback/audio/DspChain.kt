@@ -41,6 +41,20 @@ class DspChain(
     val karaoke: KaraokeProcessor = KaraokeProcessor(),
 ) : FloatAudioProcessor {
 
+    /**
+     * Fork: true while this chain carries Automix's loop mix, set by the sink block by block.
+     *
+     * The loop-mix renderer sums both songs into this one stream, at gains that
+     * overlap at up to 1.6 (outgoing 1 to 0.6 while the incoming loop rises 0.55
+     * to 1). On a modern master that peaks near full scale the sum goes well past
+     * it, and with no normalization gain and no EQ the loudness stage parks, so
+     * nothing caught it: a 16-bit output clipped hard, heard as crackling only
+     * during Automix (owner, S21 FE over Bluetooth, 16-bit PCM output). The
+     * -1 dBFS mix limiter runs for the mix instead ([ForkLoopClipGuard]).
+     */
+    var forkMixing = false
+    private val forkGuard = ForkLoopClipGuard()
+
     private var currentSampleRate: Int = 0
     private var processCounter: Long = 0L
 
@@ -98,6 +112,7 @@ class DspChain(
         )
 
         loudness.process(block)
+        forkGuard.process(block, forkMixing, currentSampleRate) // fork: the loop mix's clip guard (ForkLoopClipGuard)
     }
 
     @Suppress("DEPRECATION")
@@ -107,6 +122,7 @@ class DspChain(
         equalizer.flush()
         transition.flush()
         loudness.flush()
+        forkGuard.reset() // fork
     }
 
     override fun reset() {
@@ -116,6 +132,7 @@ class DspChain(
         equalizer.reset()
         transition.reset()
         loudness.reset()
+        forkGuard.reset() // fork
     }
 
     companion object {

@@ -1021,6 +1021,7 @@ class PlaybackService : MediaLibraryService() {
     private var discordPresenceUp = false
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private val forkUpgradeCover by lazy { ForkUpgradeCover(scope, { player }, { spare }, { crossfade?.isTransitioning() == true || versionSwapJob?.isActive == true }, { crossfade?.plannedTransitionFor(it) }, { speakers.active }, { spareLoudness().track(it, null) }) } // fork: the standby plays the old copy across a quality swap's cut
 
     /** Canonical context owner for the active local bounded album/playlist. */
     private val boundedContextRegistry = ContextRegistry { snapshot ->
@@ -1252,6 +1253,7 @@ class PlaybackService : MediaLibraryService() {
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
             val exoPlayer = player ?: return
+            com.music.bitchord.fork.ForkHandoffPhone.onPlayingChanged(isPlaying) // fork: a pause writes the handoff note
             // The only number that describes what a listener actually
             // waits through. Every other timing in this app measures one
             // leg of getting a track started — a resolve, a client walk, an
@@ -1351,11 +1353,13 @@ class PlaybackService : MediaLibraryService() {
             // already sends a listener's play to the receiver. The phone goes
             // quiet again and the receiver is asked instead.
             if (playWhenReady) player?.let(speakers::onLocalStartedPlaying)
+            if (playWhenReady) player?.let { com.music.bitchord.fork.ForkUnplayableSkip.check(this@PlaybackService, it, it.currentTracks) } // fork: Play on the song a skip run paused on (its tracks do not change)
             publishWidgetState(playing = playWhenReady)
             // The only place the *reason* can be read. A party has to tell a
             // pause the listener asked for from one another app imposed, and
             // [Player] does not keep the answer around to be asked later.
             partySync?.onPlayWhenReadyChanged(playWhenReady, reason)
+            com.music.bitchord.fork.ForkAddonCopyPhone.playWhenReady(playWhenReady) // fork: a take-over waiting for play says so on the progress row (editor.md §11 rule 6)
         }
 
         /**
@@ -1387,6 +1391,8 @@ class PlaybackService : MediaLibraryService() {
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
             val exoPlayer = player ?: return
+            if (com.music.bitchord.fork.ForkRadioReopen.onTransition(exoPlayer, reason)) return // fork: a station closed by its server opens again
+            com.music.bitchord.fork.ForkHandoffPhone.onSongChanged() // fork: a song change writes the handoff note
             // The new track's subtitle and queue title now, not on the next lyric tick:
             // that ticker only runs while playing, so a change while paused kept the old ones.
             updateLyricSubtitle()
@@ -1460,6 +1466,10 @@ class PlaybackService : MediaLibraryService() {
             refreshCustomLayouts()
         }
 
+        override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { // fork: a song no decoder here can play is skipped (ForkUnplayableSkip)
+            player?.let { com.music.bitchord.fork.ForkUnplayableSkip.check(this@PlaybackService, it, tracks) } // fork
+        } // fork
+
         /**
          * A failed stream is not a failed track: nothing else in this
          * service ever calls [Player.prepare] again, so before this
@@ -1483,6 +1493,7 @@ class PlaybackService : MediaLibraryService() {
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
             val exoPlayer = player ?: return
+            if (state == Player.STATE_ENDED && com.music.bitchord.fork.ForkRadioReopen.onEnded(exoPlayer)) return // fork: a station closed by its server opens again
             if (state == Player.STATE_ENDED) {
                 SleepTimer.cancel()
                 // The queue ran dry, so no transition will ever close the last
@@ -1520,6 +1531,7 @@ class PlaybackService : MediaLibraryService() {
             invalidateQueueUndo()
             val previous = lastRepeatMode
             lastRepeatMode = repeatMode
+            com.music.bitchord.playback.ForkQueueChips.setRepeatAll(repeatMode == Player.REPEAT_MODE_ALL) // fork: no queue chips under repeat-all
             speakers.onLocalRepeatChanged(repeatMode)
             player?.let { WearBridge.republish(this@PlaybackService, it) }
             // Repeat-one makes the "next" track this one again.
@@ -1712,6 +1724,8 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
+        com.music.bitchord.fork.ForkHandoffPhone.attach(this) { player } // fork: continue on the other device reads the active player
+        com.music.bitchord.fork.ForkQueueChipsPhone.attach(player = { player }, busy = { crossfade?.isTransitioning() == true }, pause = { mediaSession?.player?.pause() }) // fork: a queue chip replaces AutoPlay's rows on the active player; the overview's ■ pauses through the session
 
         if (com.music.bitchord.data.innertube.Innertube.cookie == null) {
             com.music.bitchord.data.innertube.Innertube.cookie = com.music.bitchord.auth.AuthStore(this).cookie
@@ -1864,12 +1878,13 @@ class PlaybackService : MediaLibraryService() {
                 mediaIdIn(dataSpec.uri)?.let { id -> runBlocking(about) { DirectSourceGate.awaitOpen(id) } }
                 val directYouTube =
                     dataSpec.uri.getQueryParameter(DIRECT_YOUTUBE_PARAMETER) == "1"
+                if (!directYouTube) mediaIdIn(dataSpec.uri)?.let { id -> runBlocking(about) { com.music.bitchord.fork.ForkReadAhead.awaitOpen(id, row = true) } } // fork: the rulebook's 25 s read-ahead (8.1.3) in normal mode too
                 val stream = runBlocking(about) {
                     withTimeout(RESOLVE_TIMEOUT_MS) {
                         if (directYouTube) {
                             SourceResolver.youtubeFallback(SourceResolver.targetIn(dataSpec.uri))
                         } else {
-                            SourceResolver.resolve(dataSpec.uri)
+                            com.music.bitchord.fork.ForkAddonCopyPhone.asking(mediaIdIn(dataSpec.uri)) { SourceResolver.resolve(dataSpec.uri) } // fork: the progress row's "Asking your addons…" (editor.md §11 rule 6)
                         }
                     }
                 } ?: throw java.io.IOException(
@@ -2122,11 +2137,14 @@ class PlaybackService : MediaLibraryService() {
                     .setHttpRequestHeaders(headers)
                     .build()
             }
+            runBlocking(about) { com.music.bitchord.fork.ForkReadAhead.awaitOpen(videoId) } // fork: no addon /stream for the next song before its 25 s window (rulebook 8.1.3)
             val won = runBlocking(about) {
+                com.music.bitchord.fork.ForkAddonCopyPhone.asking(videoId) { // fork: the progress row's "Asking your addons…" (editor.md §11 rule 6)
                 resolveWithModulePriority(
                     videoId = videoId,
                     target = SourceResolver.targetIn(dataSpec.uri),
                 )
+                } // fork
             }
             when (won) {
                 is Resolved.Module -> {
@@ -2171,7 +2189,7 @@ class PlaybackService : MediaLibraryService() {
             // Innermost, so it chunks the real googlevideo URL the resolver
             // above has already substituted in — see [ChunkedDataSource] for
             // why an open-ended read of one is worth avoiding.
-            ChunkedDataSource.Factory(OkHttpDataSource.Factory(Http.client), STREAM_CHUNK_BYTES),
+            com.music.bitchord.fork.ForkManifestSniff.below(ChunkedDataSource.Factory(OkHttpDataSource.Factory(Http.client), STREAM_CHUNK_BYTES)), // fork: was ChunkedDataSource.Factory(…) alone; a manifest where audio was announced is never cached (rulebook 8.1.5/8.1.6)
         ) { dataSpec ->
             // Wrapped rather than folded into the resolver above so the record
             // is made in one place for every branch of it, and made from what
@@ -2195,11 +2213,12 @@ class PlaybackService : MediaLibraryService() {
                         throw ManifestSourceRequired()
                     }
                 }
+                com.music.bitchord.fork.ForkManifestSniff.refuseAnnouncedAsFile(dataSpec.uri.toString(), resolvedUrl) // fork: an HLS/DASH stream opened as a file fails before a byte is cached
                 // The same seam tells the cache whose file it is writing, which
                 // decides whether the entry outlives the track — see
                 // [AudioCache.Origin].
                 AudioCache.recordServed(dataSpec, resolvedUrl)
-            }
+            }.let { com.music.bitchord.fork.ForkManifestSniff.marked(dataSpec, it) } // fork: a progressive item's stream is marked for the content guard below the cache
         }
         // Read-ahead resolves streams through the same chain the player does.
         // smb:// tracks read straight off the share below the cache (so they
@@ -2215,7 +2234,7 @@ class PlaybackService : MediaLibraryService() {
             DefaultDataSource.Factory(this, resolvingFactory(reopenManifests = true)),
         )
         mediaSourceFactory = DefaultMediaSourceFactory(
-            MusicOnlyPlayback.holdingFactory(AudioCache.playbackFactory(playbackDataSourceFactory)),
+            MusicOnlyPlayback.holdingFactory(com.music.bitchord.fork.ForkManifestSniff.above(AudioCache.playbackFactory(playbackDataSourceFactory))), // fork: + ForkManifestSniff.above
             DsdExtractorsFactory(),
         )
             .setLoadErrorHandlingPolicy(PermanentAwareLoadErrorPolicy())
@@ -2281,6 +2300,7 @@ class PlaybackService : MediaLibraryService() {
         // History pings fire once a track is actually audible — both when
         // playback starts and when the queue moves on while already playing.
         lastRepeatMode = exoPlayer.repeatMode
+        com.music.bitchord.playback.ForkQueueChips.setRepeatAll(exoPlayer.repeatMode == Player.REPEAT_MODE_ALL) // fork: no queue chips under repeat-all
         exoPlayer.addListener(playbackListener)
         // After the player exists and before the session is built: the
         // session's wrapper reports the user's actions to it.
@@ -2364,6 +2384,7 @@ class PlaybackService : MediaLibraryService() {
             MediaLibraryCallback(),
         )
             .setId(SESSION_ID)
+            .setBitmapLoader(com.music.bitchord.fork.forkBitmapLoader(this)) // fork: covers through the app's client, which adds a server's login
             .setSessionActivity(sessionActivity())
             .setSessionExtras(transportSlotReservations())
             // Media3 otherwise republishes the platform playback state every 3 s while playing,
@@ -2402,7 +2423,7 @@ class PlaybackService : MediaLibraryService() {
 
     /** The active deck's wrapper, behind the session's stable facade. */
     private val activeSessionPlayer: SessionPlayer?
-        get() = sessionFacade?.current as? SessionPlayer
+        get() = sessionFacade?.current.forkUnmasked<SessionPlayer>() // fork: was `as? SessionPlayer`, always null behind forkMasked
 
     private fun newSessionPlayer(player: Player, crossfade: CrossfadeController) = SessionPlayer(
         player,
@@ -2415,7 +2436,7 @@ class PlaybackService : MediaLibraryService() {
         cast = speakers,
         onShuffleRequest = ::toggleShuffleFromSession,
         onLockedRefusal = ::reportPartyLocked,
-    ) { lastPublishedSubtitle }
+    ) { lastPublishedSubtitle }.forkMasked(crossfade) // fork: the chosen song reported while a skip arms
 
     /**
      * Moves the controller-visible facade to the new deck. MediaSession keeps
@@ -2451,7 +2472,7 @@ class PlaybackService : MediaLibraryService() {
         // Ungated: the receiver plays items this player is not on.
         val resolved = DirectSourceGate.ungated { resolver.resolveDataSpec(DataSpec(uri)) }.uri
         if (resolved.scheme == "http" || resolved.scheme == "https") {
-            CastStream(resolved.toString(), CastPlayback.mimeTypeOf(resolved))
+            CastStream(com.music.bitchord.data.navidrome.NavidromeRepository.withLogin(resolved.toString()), CastPlayback.mimeTypeOf(resolved)) // fork: withLogin, the receiver asks the server itself
         } else {
             // The item's URI may be a local/offline path for a downloaded track.
             // Fall back to resolving the remote stream URL using the same path
@@ -2505,7 +2526,7 @@ class PlaybackService : MediaLibraryService() {
                     (AppSettings.meteredConnection.value != true || AppSettings.canvasOverCellular.value)
                 ) {
                     // The repository handles provider settings and caches both hits and settled misses.
-                    CanvasRepository.canvasFor(song)
+                    CanvasRepository.canvasFor(com.music.bitchord.fork.ForkCanvas.searchable(song)) // fork: the player's own query (a server title without "Artist - "); same cache key, so the raw title's miss poisoned the real lookup
                 }
             }
 
@@ -2541,6 +2562,7 @@ class PlaybackService : MediaLibraryService() {
             onHandoff = ::adoptPlayer,
             analysisFor = { item -> trackAnalyzer.analysisFor(item.mediaId) },
             requestAnalysis = { item, durationMs ->
+                com.music.bitchord.playback.smart.automixv2.ForkAppleAnalysisStore.noteSong(item.mediaId, item.mediaMetadata.title?.toString(), item.mediaMetadata.artist?.toString(), item.mediaMetadata.albumTitle?.toString(), durationMs / 1000.0) // fork: what Apple's analysis is looked up by (apple-analysis.md rule 2)
                 item.localConfiguration?.uri?.let { uri ->
                     trackAnalyzer.request(item.mediaId, uri, durationMs / 1000.0)
                 }
@@ -2571,7 +2593,11 @@ class PlaybackService : MediaLibraryService() {
                 override fun parkEchoes() {
                     transitionFilterA.parkEcho()
                     transitionFilterB.parkEcho()
+                    transitionFilterA.forkShelf.echoPark(); transitionFilterB.forkShelf.echoPark(); transitionFilterA.forkShelf.fxRest(); transitionFilterB.forkShelf.fxRest() // fork: Automix v2's echo out; an editor mix's in-sink fader, loop and sends (ForkV2Ride)
                 }
+
+                override fun forkShelves(incoming: Boolean, lowDb: Float, highDb: Float, lowPassHz: Float, highPassHz: Float, bassBand: Boolean) = (if (incoming) activeFilter else spareFilter).forkShelf.set(lowDb, highDb, lowPassHz, highPassHz, bassBand) // fork
+                override fun forkEcho(incoming: Boolean, aim: (ForkMixShelf) -> Unit) = aim((if (incoming) activeFilter else spareFilter).forkShelf) // fork
             },
             analysisRunningFor = { item -> trackAnalyzer.isAnalysing(item.mediaId) },
             // The standby is still the spare when this runs — it only becomes
@@ -2592,7 +2618,7 @@ class PlaybackService : MediaLibraryService() {
                     }
                 }
             },
-            versionSwapActive = { versionSwapJob?.isActive == true },
+            versionSwapActive = { versionSwapJob?.isActive == true || forkUpgradeCover.busy }, // fork: || the upgrade cover holds the standby
             // Direct Source Stream fetches the next track only in the last
             // seconds before the blend, so the marker waits for its audio:
             // a window shown over a track that may still fall back to YouTube
@@ -2658,13 +2684,13 @@ class PlaybackService : MediaLibraryService() {
      * device's own Liked playlist instead (see [OfflinePlaylists]).
      */
     private fun canLike(item: MediaItem?): Boolean =
-        item != null && (SignedIn.state(this).value || item.toSong().usesDeviceLikes(signedIn = false))
+        item != null && !com.music.bitchord.data.navidrome.NavidromeRadio.isRadio(item.mediaId) && (SignedIn.state(this).value || item.toSong().usesDeviceLikes(signedIn = false)) // fork: a station has no like
 
     /** Whether [item] is liked, by whichever of the two records owns it. */
     private fun isLiked(item: MediaItem?): Boolean {
         val song = item?.toSong() ?: return false
         // Downloaded YouTube tracks retain their account identity.
-        return if (song.usesDeviceLikes(SignedIn.state(this).value)) {
+        return if (song.usesDeviceLikes(SignedIn.state(this).value) && !com.music.bitchord.data.navidrome.NavidromeSettings.isNavidromeId(song.videoId)) { // fork: a server's song is starred on the server
             OfflinePlaylists.isLiked(song)
         } else {
             LikeState.overrides.value[song.videoId] == LikeStatus.LIKE
@@ -2735,7 +2761,7 @@ class PlaybackService : MediaLibraryService() {
                 CommandButton.Builder(CommandButton.ICON_RADIO)
                     .setSessionCommand(startStationCommand)
                     .setSlots(CommandButton.SLOT_OVERFLOW)
-                    .setDisplayName(getString(R.string.start_radio))
+                    .setDisplayName(getString(if (com.music.bitchord.data.navidrome.NavidromeSettings.isNavidromeId(it.videoId)) R.string.fork_start_instant_mix else R.string.start_radio)) // fork
                     .build()
             }
         // SharePlay's place in the car: start a party from Now Playing, then passengers
@@ -2846,6 +2872,7 @@ class PlaybackService : MediaLibraryService() {
                 existing = listOf(radioSeed),
                 seedSong = radioSeed,
                 limit = INITIAL_STATION_TRACKS,
+                forkStation = true, // fork
             ).getOrElse {
                 TrackLog.w(
                     "BitChord",
@@ -4335,6 +4362,7 @@ class PlaybackService : MediaLibraryService() {
             return
         }
         val current = exoPlayer.currentMediaItem?.toSong() ?: return
+        if (com.music.bitchord.data.navidrome.NavidromeRadio.isRadio(current.videoId)) return // fork: a station has no radio and no end, and the watchdog would ask every 15 s for as long as it plays
         if (AppSettings.dontRepeatSuggestions.value) sessionSongHistory += current
         // In a party the server's queue is the one being topped up, and this
         // player's copy of it lags behind by however long reconcile is held off
@@ -4632,7 +4660,7 @@ class PlaybackService : MediaLibraryService() {
         com.music.bitchord.connect.LanConnect.announceLike(videoId, target)
         refreshCustomLayouts()
         favoriteActionJob = scope.launch {
-            YtMusicRepository.rate(videoId, target)
+            com.music.bitchord.data.navidrome.NavidromeStars.rateOr(videoId, target) { YtMusicRepository.rate(videoId, target) } // fork: a Navidrome star
                 .onFailure {
                     LikeState.set(videoId, previous)
                     com.music.bitchord.connect.LanConnect.announceLike(videoId, previous)
@@ -4672,6 +4700,7 @@ class PlaybackService : MediaLibraryService() {
         // press before that steps to the previous one.
         .setMaxSeekToPreviousPositionMs(BACK_RESTARTS_AFTER_MS)
         .build()
+        .also(com.music.bitchord.fork.PlayerDecoderNames::track) // fork
 
     /**
      * Moves the session onto the player the crossfade has just started the
@@ -4708,15 +4737,16 @@ class PlaybackService : MediaLibraryService() {
         // that callback is driven explicitly instead. Without this the crossfade
         // would silently stop scrobbling, stop writing history, stop honouring
         // "sleep after this song" and stop reading ahead.
+        val skipBlend = crossfade?.forkSkip?.isSkipBlend() == true // fork: a skip that crossfaded didn't end the song
         onTrackBecameCurrent(
             incoming.currentMediaItem,
-            previousEnded = true,
-            reason = Player.MEDIA_ITEM_TRANSITION_REASON_AUTO,
+            previousEnded = !skipBlend, // fork
+            reason = if (skipBlend) Player.MEDIA_ITEM_TRANSITION_REASON_SEEK else Player.MEDIA_ITEM_TRANSITION_REASON_AUTO, // fork
             alreadyAudible = true,
         )
-        // A blended advance never reaches the listener-driven prune above: do
-        // it here so consumed USER_QUEUE rows cannot be replayed by repeat-all.
-        QueueCoordinator.consumePlayedUserQueue(incoming)
+        QueueCoordinator.consumePlayedUserQueue(incoming) // fork: a blend is the only transition a skip sees; played "Play next" rows would stay and replay with repeat
+        com.music.bitchord.fork.PlayerDecoderNames.of(incoming)?.let(AudioOutputStatus::publishDecoder).also { publishNerdStats() } // fork: the incoming decoder started before this player was listened to
+        com.music.bitchord.fork.ForkUnplayableSkip.check(this, incoming, incoming.currentTracks) // fork: its tracks arrived before this player was listened to
 
         // A crossfade starts the incoming item on the player that was idle, so
         // it never delivers onMediaItemTransition to playbackListener. Keep
@@ -5851,7 +5881,7 @@ class PlaybackService : MediaLibraryService() {
                 return@launch
             }
             val better = withContext(Dispatchers.IO) {
-                QualityUpgrade.lookAgain(mediaId, playingSeconds)
+                com.music.bitchord.fork.ForkAddonCopyPhone.asking(mediaId) { QualityUpgrade.lookAgain(mediaId, playingSeconds) } // fork: was QualityUpgrade.lookAgain(…) alone; the progress row's "Asking your addons…" (editor.md §11 rule 6)
             } ?: return@launch
             try {
                 swapIn(mediaId, better)
@@ -5865,6 +5895,7 @@ class PlaybackService : MediaLibraryService() {
                 NerdStats.onLosslessRaceEnd(mediaId)
             }
         }
+        upgradeJob?.invokeOnCompletion { com.music.bitchord.fork.ForkAddonCopyPhone.passEnded(mediaId) } // fork: the pass over, its progress-row line goes unless a take-over still runs (editor.md §11 rule 6)
     }
 
     /**
@@ -5925,6 +5956,7 @@ class PlaybackService : MediaLibraryService() {
         // answers are discarded. The manifest is intentionally unaffected.
         SourceRegistry.clearCompletedAddonTrackCalls()
         QualityUpgrade.askByHand(mediaId)
+        com.music.bitchord.fork.ForkUpgradeByHand.asked(mediaId, player.currentMediaItem?.localConfiguration?.uri) // fork: its cached files and choice go too (rulebook 8.1.7)
         TrackLog.d("BitChord", "upgrade asked for by hand for $mediaId", about = mediaId)
         lookForBetterCopy(player)
     }
@@ -6075,11 +6107,13 @@ class PlaybackService : MediaLibraryService() {
         // Parked before the audition rather than at the swap: the silent player
         // reaches its bytes through the same resolving data source the real one
         // does, and that is where a marked URI is turned back into a stream.
+        val forkPlayingCopy = QualityUpgrade.forcedStream(Uri.parse(at.uri)) // fork: an upgrade that plays now; parked under the same id, which [force] overwrites
         QualityUpgrade.force(mediaId, stream)
         val warmedThrough = auditionUpgrade(mediaId, at, upgradedUri, stream, alreadyFilled)
             // The audition takes seconds, long enough for the ceiling to drop
             // under it; treated as a failed one, so nothing is cut.
             ?.takeIf { SourceRegistry.permitsForPlayback(stream.sourceConfigId) }
+            ?.takeIf { ForkWindowCheckPhone.passes(mediaId, at.uri, at.position, upgradedUri, stream) } // fork: the rulebook's 12 s window check; no match is a failed audition
         if (warmedThrough == null) {
             // Nothing was cut, so there is nothing to put back: the listener
             // keeps the stream they already had and never learns this
@@ -6089,7 +6123,9 @@ class PlaybackService : MediaLibraryService() {
             // [QualityUpgrade.forcedStream] serving a URL that has just failed
             // to prove itself.
             QualityUpgrade.forget(mediaId)
+            forkPlayingCopy?.let { QualityUpgrade.force(mediaId, it) } // fork: the playing copy is given back, so its reopen (a seek, a resume) still finds its stream (extension 0ab9b80 M3)
             withContext(Dispatchers.IO) { AudioCache.discardRendition(Uri.parse(upgradedUri)) }
+            if (withContext(Dispatchers.Main) { swapPointFor(mediaId) } != null) withContext(Dispatchers.IO) { com.music.bitchord.fork.ForkNextRowPhone.next(mediaId, at.uri, stream) }?.let { swapIn(mediaId, it) } // fork: a copy the window check refused passes to the next row or source, up to 4 (rulebook 8.1.4); not for a song no longer playing (the audition took seconds)
             return
         }
 
@@ -6159,8 +6195,15 @@ class PlaybackService : MediaLibraryService() {
             }
         }
 
+        ForkUpgradeSettle.await(mediaId) { withContext(Dispatchers.Main) { player?.playbackState } } // fork: not over a seek or a stall (phone audit 2026-11-27 P1-4)
+        val forkCover = forkUpgradeCover.raise(mediaId) // fork: the standby takes over the old copy before the cut (ForkUpgradeCover)
         withContext(Dispatchers.Main) {
             val now = swapPointFor(mediaId)
+            if (ForkUpgradeSettle.moving(player?.playbackState)) { // fork: the same, asked again where the swap is made
+                QualityUpgrade.shelve(mediaId, stream)
+                TrackLog.d("BitChord", "upgrade for $mediaId shelved: the player was seeking or buffering")
+                return@withContext
+            }
             if (crossfade?.isTransitioning() == true) {
                 // Caught right before the swap that would have broken it —
                 // everything spent proving this stream is still worth keeping
@@ -6232,8 +6275,9 @@ class PlaybackService : MediaLibraryService() {
                 ?: "Upgrade"
             NerdStats.onSourceStream(mediaId, stream.format, upgradedSourceName)
             NerdStats.recordSource(mediaId, upgradedSourceName)
-            player.seekTo(player.currentMediaItemIndex, now.position)
+            player.seekTo(player.currentMediaItemIndex, ForkWindowCheckPhone.swapAtMs(now.uri, upgradedUri, now.position)) // fork: was now.position; plus the window check's offset
             player.prepare()
+            forkCover?.land(upgradedUri, ForkWindowCheckPhone.landShiftMs(now.uri, upgradedUri)) // fork: fades back once the new copy plays
             QualityUpgrade.unshelve(mediaId)
             TrackLog.d("BitChord", "upgraded to ${stream.format.summary} at ${now.position}ms ($upgradedSourceName)")
             watchUpgrade(mediaId, now.uri, now.position, now.duration, previousFormat)
@@ -6361,6 +6405,7 @@ class PlaybackService : MediaLibraryService() {
         var rejected = false
         var waitingFor = "first_poll"
         QualityUpgrade.beginAudition(mediaId)
+        com.music.bitchord.fork.ForkAddonCopyPhone.fetching(mediaId, stream.format) // fork: the progress row's "Getting the lossless copy…" (editor.md §11 rule 6)
         val warmedThrough = try {
             withContext(Dispatchers.IO) {
                 // A clean entry first, because `#hifi` names a *slot* and not a
@@ -7094,6 +7139,7 @@ class PlaybackService : MediaLibraryService() {
 
     private fun currentSourceName(mediaId: String?, mediaItem: MediaItem?): String? {
         val id = mediaId ?: return null
+        if (com.music.bitchord.data.navidrome.NavidromeSettings.isNavidromeId(id)) return "Navidrome" // fork
         if (isLocalPlayback(id, mediaItem)) {
             return "Local Storage"
         }
@@ -7536,7 +7582,7 @@ class PlaybackService : MediaLibraryService() {
         // started from the widget or a restart has none until something seeds
         // it. Unknown is not "not liked", so keep what was last published for
         // this same track rather than emptying a heart that was right.
-        val liked = (if (song.usesDeviceLikes(SignedIn.state(this).value)) OfflinePlaylists.isLiked(song) else null)
+        val liked = (if (song.usesDeviceLikes(SignedIn.state(this).value) && !com.music.bitchord.data.navidrome.NavidromeSettings.isNavidromeId(song.videoId)) OfflinePlaylists.isLiked(song) else null) // fork: && not a server's song
             ?: LikeState.overrides.value[song.videoId]?.let { it == LikeStatus.LIKE }
             ?: MediaWidgetSnapshot.load(this).takeIf { it.mediaId == song.videoId }?.isLiked
             ?: false
@@ -7647,6 +7693,7 @@ class PlaybackService : MediaLibraryService() {
      * tracks is more than it does anything with, but it decides that, not this.
      */
     private fun prefetchAround(player: ExoPlayer) {
+        com.music.bitchord.fork.ForkPreload.around(player) // fork: "Pre-load next songs" for Navidrome
         // Direct Source Stream reads ahead from its own window instead — see
         // [driveDirectWindow]. Anything the ordinary read-ahead had running
         // for the old queue is dropped with it.
@@ -7948,6 +7995,7 @@ class PlaybackService : MediaLibraryService() {
             if (crossfade?.isTransitioning() == true) spare?.currentMediaItem?.mediaId?.let(::add)
         }
         if (DirectSourceGate.onPlaying(audible)) AudioCache.cancelDirect()
+        com.music.bitchord.fork.ForkReadAhead.drive(exoPlayer, audible, exoPlayer.currentMediaItem?.mediaId?.let { crossfade?.plannedTransitionFor(it) }, SystemClock.elapsedRealtime() - lastSeekAt >= SEEK_SETTLE_MS) // fork: normal mode's 25 s read-ahead window (rulebook 8.1.3)
         if (!DirectSourceGate.isActive() || !exoPlayer.isPlaying) return
         if (SystemClock.elapsedRealtime() - lastSeekAt < SEEK_SETTLE_MS) return
         val current = exoPlayer.currentMediaItem ?: return
@@ -7974,6 +8022,7 @@ class PlaybackService : MediaLibraryService() {
 
     /** Stops both rendition selection and byte read-ahead, and makes resume retry. */
     private fun cancelPrefetch() {
+        com.music.bitchord.fork.ForkPreload.cancel() // fork
         preferredPrefetchRequest = null
         AudioCache.cancel()
     }
@@ -8827,7 +8876,7 @@ class PlaybackService : MediaLibraryService() {
         ) return null
         val id = mediaId?.takeIf { it.isNotBlank() } ?: return null
         val loudnessDb = StreamResolver.loudnessDbFor(id) ?: return null
-        return (-loudnessDb * 100.0).roundToInt().coerceIn(MIN_LOUDNESS_GAIN_MB, MAX_LOUDNESS_GAIN_MB)
+        return (com.music.bitchord.data.innertube.ForkLoudnessCut.gainDb(loudnessDb) * 100.0).roundToInt().coerceIn(MIN_LOUDNESS_GAIN_MB, MAX_LOUDNESS_GAIN_MB) // fork: cut only, never a boost (ForkLoudnessCut; was -loudnessDb both ways)
     }
 
     /**
@@ -9174,6 +9223,7 @@ class PlaybackService : MediaLibraryService() {
      * stays a no-op whenever ListenBrainz is switched off.
      */
     private fun submitListenBrainzFinished(song: Song, startMs: Long, durationMs: Long?) {
+        com.music.bitchord.data.navidrome.NavidromeScrobble.finished(song, startMs, scope) // fork
         val lbEnabled = AppSettings.scrobblingAvailable && AppSettings.listenBrainzEnabled.value
         val lbToken = AppSettings.listenBrainzToken.value
         if (!lbEnabled || lbToken.isBlank()) return
@@ -9192,6 +9242,7 @@ class PlaybackService : MediaLibraryService() {
 
     /** Sends a ListenBrainz "now playing" update for the current track. */
     private fun submitListenBrainzPlayingNow(song: Song, positionMs: Long, durationMs: Long?) {
+        com.music.bitchord.data.navidrome.NavidromeScrobble.nowPlaying(song, scope) // fork
         val lbEnabled = AppSettings.scrobblingAvailable && AppSettings.listenBrainzEnabled.value
         val lbToken = AppSettings.listenBrainzToken.value
         if (!lbEnabled || lbToken.isBlank()) return
@@ -9338,6 +9389,8 @@ class PlaybackService : MediaLibraryService() {
 
 
     override fun onDestroy() {
+        com.music.bitchord.fork.ForkHandoffPhone.detach() // fork
+        com.music.bitchord.fork.ForkQueueChipsPhone.detach() // fork
         runCatching { unregisterReceiver(carConnectionReceiver) }
         crossfade?.cancelAutoMixVisual()
         invalidateQueueUndo()
@@ -9961,6 +10014,7 @@ class PlaybackService : MediaLibraryService() {
                 explainLockedPlay()
                 return
             }
+            if (crossfade.forkListenerPause(play = true, playerPlaying = super.getPlayWhenReady())) { onAutoMixInterruptingIntent(); return } // fork: play pressed on a mix's hold
             onUserIntent()
             onManualPlaybackState(true)
             // Held back only when a party will schedule the start for everyone
@@ -9977,6 +10031,7 @@ class PlaybackService : MediaLibraryService() {
 
         override fun pause() {
             if (lockedTransport(false)) return
+            crossfade.forkListenerPause() // fork: a pause during a mix calls it off (playback.md "The queue during a mix" rule 5)
             onAutoMixInterruptingIntent()
             onManualPlaybackState(false)
             if (cast.active) {
@@ -10029,6 +10084,7 @@ class PlaybackService : MediaLibraryService() {
                 if (playWhenReady) explainLockedPlay()
                 return
             }
+            if (crossfade.forkListenerPause(play = playWhenReady, playerPlaying = super.getPlayWhenReady()) && playWhenReady) { onAutoMixInterruptingIntent(); return } // fork: play pressed on a mix's hold
             if (playWhenReady) onUserIntent() else onAutoMixInterruptingIntent()
             onManualPlaybackState(playWhenReady)
             if (playWhenReady && deferPlayToParty()) return
@@ -10084,6 +10140,7 @@ class PlaybackService : MediaLibraryService() {
                 castPrevious()
                 return
             }
+            if (crossfade.forkSkip.crossfadeSkip(wrappedPlayer.forkPreviousTarget())) return // fork
             super.seekToPrevious()
         }
 
@@ -10237,6 +10294,7 @@ class PlaybackService : MediaLibraryService() {
         override fun seekToPreviousMediaItem() {
             if (refused()) return
             onUserIntent()
+            if (!cast.active && crossfade.forkSkip.crossfadeSkip(wrappedPlayer.forkPreviousTarget())) return // fork
             crossfade.onSkipRequested()
             if (cast.active) {
                 castPrevious()
@@ -10248,15 +10306,19 @@ class PlaybackService : MediaLibraryService() {
         override fun seekToNextMediaItem() {
             if (refused()) return
             onUserIntent()
+            if (!cast.active && crossfade.forkSkip.crossfadeSkip(wrappedPlayer.nextMediaItemIndex)) return // fork
+            val forkLateAt = crossfade.forkLateSkipMs() // fork: B's mix-in, for a skip during its late entry's wait
             crossfade.onSkipRequested()
-            wrappedPlayer.seekToNextMediaItem()
+            if (forkLateAt != null) wrappedPlayer.seekTo(wrappedPlayer.nextMediaItemIndex, forkLateAt) else wrappedPlayer.seekToNextMediaItem() // fork: was seekToNextMediaItem()
         }
 
         override fun seekToNext() {
             if (refused()) return
             onUserIntent()
+            if (!cast.active && crossfade.forkSkip.crossfadeSkip(wrappedPlayer.nextMediaItemIndex)) return // fork
+            val forkLateAt = crossfade.forkLateSkipMs() // fork: B's mix-in, for a skip during its late entry's wait
             crossfade.onSkipRequested()
-            wrappedPlayer.seekToNext()
+            if (forkLateAt != null) wrappedPlayer.seekTo(wrappedPlayer.nextMediaItemIndex, forkLateAt) else wrappedPlayer.seekToNext() // fork: was seekToNext()
         }
     }
 
@@ -10414,7 +10476,7 @@ class PlaybackService : MediaLibraryService() {
                     ?.let { item ->
                         val song = item.toSong()
                         // Device likes do not send a YouTube rating.
-                        if (song.usesDeviceLikes(SignedIn.state(this@PlaybackService).value)) {
+                        if (song.usesDeviceLikes(SignedIn.state(this@PlaybackService).value) && !com.music.bitchord.data.navidrome.NavidromeSettings.isNavidromeId(song.videoId)) { // fork: && not a server's song
                             OfflinePlaylists.toggleLike(song)
                         } else {
                             toggleFavoriteFromNotification(item.mediaId)
@@ -10487,8 +10549,8 @@ class PlaybackService : MediaLibraryService() {
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future(Dispatchers.IO) {
             val isGridFolder = parentId == MEDIA_ROOT_ID || parentId == MEDIA_PLAYLISTS_ID || parentId == MEDIA_PARTY_ID ||
-                parseMoodMediaId(parentId) != null
-            val items: List<MediaItem> = when (parentId) {
+                parseMoodMediaId(parentId) != null || ForkAutoNavidrome.isGrid(parentId) // fork: Navidrome's album grids
+            val items: List<MediaItem> = ForkAutoNavidrome.children(this@PlaybackService, parentId) { songCache[it.videoId] = it } ?: when (parentId) { // fork: the Navidrome folder
                 // Four, because Android Auto draws the root as tabs and drops
                 // every child past KEY_ROOT_CHILDREN_LIMIT (4): a fifth tab took
                 // Downloads, the one folder that plays with no signal, with it.
@@ -10506,7 +10568,7 @@ class PlaybackService : MediaLibraryService() {
                     createFolderItem(MEDIA_EXPLORE_ID, getString(R.string.explore), mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
                     createFolderItem(MEDIA_DOWNLOADS_ID, getString(R.string.downloads), mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
                     createFolderItem(MEDIA_LOCAL_MUSIC_ID, getString(R.string.local_music), mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
-                )
+                ) + ForkAutoNavidrome.rootFolders(this@PlaybackService) // fork: the Navidrome folder, when a server is set up; under Library, as v1.11 keeps the root at Auto's four tabs
                 MEDIA_PARTY_ID -> partyItems()
                 MEDIA_PARTY_LISTENERS_ID -> if (ListenTogether.state.value.inParty) partyListeners()
                     else listOf(createInfoItem("msg:party_ended", getString(R.string.auto_party_ended)))
@@ -10786,7 +10848,7 @@ class PlaybackService : MediaLibraryService() {
                     )
                 }
             }
-            val item = when (mediaId) {
+            val item = ForkAutoNavidrome.item(mediaId) { songCache[it] } ?: when (mediaId) { // fork: the Navidrome folder's own
                 MEDIA_ROOT_ID -> MediaItem.Builder()
                     .setMediaId(MEDIA_ROOT_ID)
                     .setMediaMetadata(
@@ -10959,6 +11021,7 @@ class PlaybackService : MediaLibraryService() {
             startIndex: Int,
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future(Dispatchers.IO) {
+            ForkAutoNavidrome.queueFor(mediaItems) { songCache[it.videoId] = it }?.let { return@future it } // fork: a Navidrome list, or a song played on through its list
             try {
                 setMediaItemsFor(mediaSession, controller, mediaItems, startIndex, startPositionMs)
             } catch (e: kotlin.coroutines.cancellation.CancellationException) {
@@ -11164,6 +11227,8 @@ class PlaybackService : MediaLibraryService() {
             val resolved = mutableListOf<MediaItem>()
             for (item in mediaItems) {
                 val id = item.mediaId
+                val forkNavidrome = ForkAutoNavidrome.itemsFor(id) { songCache[it.videoId] = it } // fork: the Navidrome folder's lists and songs
+                if (forkNavidrome != null) { resolved.addAll(forkNavidrome); continue } // fork
                 val searchQuery = item.requestMetadata.searchQuery
                 when {
                     // Adding one browsed track to an existing queue must resolve

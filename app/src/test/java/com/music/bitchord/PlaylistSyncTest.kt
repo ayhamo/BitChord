@@ -130,4 +130,25 @@ class PlaylistSyncTest {
         val saved = mapOf("video" to "file:x", "track" to "file:x", "a" to "file:a")
         assertEquals(listOf("a"), Downloads.tracksOnlyIn("one", collections, saved))
     }
+
+    @Test
+    fun `a playlist that always fails doesn't make every app open a catch-up`() {
+        // Fork: the last attempt counts as well as the last complete check.
+        val hour = 60L * 60 * 1000
+        val now = 100 * hour
+        assertFalse(PlaylistSync.catchUpDue(now, lastComplete = 0L, lastAttempt = now - hour))
+        assertTrue(PlaylistSync.catchUpDue(now, lastComplete = 0L, lastAttempt = now - 6 * hour))
+        assertFalse(PlaylistSync.catchUpDue(now, lastComplete = now - hour, lastAttempt = 0L))
+    }
+
+    /** Audit 2026-11-24, 3B #3: the quick look after a like stamps no attempt, and a server star asks no look. */
+    @Test
+    fun aLikesQuickLookHoldsNoCatchUpOffAndAServerStarAsksNone() {
+        assertTrue(PlaylistSync.stampsAttempt(approved = false, likedOnly = false))
+        assertFalse(PlaylistSync.stampsAttempt(approved = false, likedOnly = true))
+        assertFalse(PlaylistSync.stampsAttempt(approved = true, likedOnly = false))
+        assertTrue(PlaylistSync.youTubeLike("dQw4w9WgXcQ"))
+        assertFalse(PlaylistSync.youTubeLike("navidrome:abc123"))
+        assertFalse(PlaylistSync.youTubeLike("radio:7"))
+    }
 }

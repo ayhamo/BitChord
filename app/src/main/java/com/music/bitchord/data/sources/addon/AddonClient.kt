@@ -106,6 +106,7 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
                 throw AddonException("This addon declares $declared — BitChord needs search")
             }
             if (manifest.requiresBitChordAuth) authRequired = true
+            ForkAddonLimitsPhone.declare(baseUrl, manifest.forkLimits) // fork: the addon's own limits
             manifest
         }.recoverCatching { failure ->
             // A manifest 404 is not "no such track", it is "no addon here" —
@@ -188,13 +189,18 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
      * `auto` is not an offer but an override, and the addon answers with the
      * Atmos sibling of the very row that was chosen over it.
      */
-    suspend fun stream(trackId: String, tier: String, stereoOnly: Boolean = false): Result<AddonStream> {
+    suspend fun stream(trackId: String, tier: String, stereoOnly: Boolean = false, forkCached: Boolean? = null): Result<AddonStream> { // fork: forkCached
         val params = settingsFor(tier, stereoOnly)
+        // fork: per-addon limits (ForkAddonLimitsPhone): waited for here, where the caller can cancel it, and
+        // counted inside the shared call, so only requests that go out count
+        if (ForkAddonLimitsPhone.wait(baseUrl, forkCached) == com.music.bitchord.data.ForkAddonLimits.Gate.SKIP) {
+            return Result.failure(ForkAddonLimitsPhone.Skipped())
+        }
         return streams.get(
             key = keyOf(trackId, params.toString()),
             describe = { "▶ addon stream(${redact(baseUrl)}) id=$trackId tier=$tier quality=${params[QUALITY_KEY]}" },
         ) {
-            fetch<AddonStream>(endpoint(listOf("stream", trackId), params))
+            ForkAddonLimitsPhone.send(baseUrl, forkCached) { fetch<AddonStream>(endpoint(listOf("stream", trackId), params)).mapCatching { a -> com.music.bitchord.data.sources.ForkAddonStream.missOf(a.url, a.error, baseUrl)?.let { throw it } ?: a } } // fork: was fetch(…) alone; a miss (error, blank or plain-http url) leaves as a failure, never cached (ForkAddonStream.missOf)
         }
     }
 
@@ -252,7 +258,7 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
                 ?.options.orEmpty()
                 .mapNotNull { it.stringValue }
             val chosen = when {
-                tier != TIER_LOSSLESS -> matchTier(tier, options)
+                tier != TIER_LOSSLESS -> com.music.bitchord.data.sources.ForkAddonStream.lowerQuality(tier, declared.firstOrNull { it.key == QUALITY_KEY }?.options.orEmpty().mapNotNull { o -> o.stringValue?.let { it to (o.labelText ?: it) } }) // fork: the rulebook's paramsFor (was matchTier(tier, options): LOW with no low option sent the first, the best)
                 manifest == null -> pickedQuality
                 else -> pickedQuality?.takeIf { it in options } ?: options.firstOrNull()
             }
@@ -269,10 +275,12 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
                 params[ATMOS_KEY] = atmosSetting.options
                     .mapNotNull { it.stringValue }
                     .firstOrNull { ATMOS_OFF.matches(it) }
-                    ?: ATMOS_NEVER
+                    ?: com.music.bitchord.data.sources.ForkAddonPick.ATMOS_FALSE // fork: the rulebook's value (was ATMOS_NEVER, "0")
             }
         } else {
-            atmosHint()?.let { params.putIfAbsent(ATMOS_KEY, it) }
+            val forkHint = atmosHint() // fork: held, so a declared setting is asked for stereo below
+            forkHint?.let { params.putIfAbsent(ATMOS_KEY, it) }
+            if (forkHint == null) declared.firstOrNull { it.key == ATMOS_KEY }?.let { s -> params[ATMOS_KEY] = com.music.bitchord.data.sources.ForkAddonPick.atmosOff(s.options.mapNotNull { it.stringValue }, s.defaultValue) } // fork: Atmos not wanted: a declared atmos setting is sent "off", not its default (ForkAddonPick.atmosOff)
         }
         return params
     }
@@ -384,11 +392,12 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
         var rejectedToken: String? = null
         while (true) {
             (quietUntilMs - System.currentTimeMillis()).takeIf { it > 0 }?.let { delay(it) }
+            if (attempt > 0 || authRetries > 0) ForkAddonLimitsPhone.resending(baseUrl, url) // fork: a resent stream request counts
 
             val auth = if (authRequired && authAllowed) authHeaders(currentUrl, rejectedToken) else emptyMap()
             val request = Request.Builder().url(currentUrl)
                 .header("Accept", "application/json")
-                .header("User-Agent", USER_AGENT)
+                .header("User-Agent", ForkAddonUserAgent.agent(url, USER_AGENT)) // fork: per-addon agent (ForkAddonUserAgent)
                 .apply { auth.forEach { (name, value) -> header(name, value) } }
                 .build()
 
@@ -428,7 +437,10 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
                         response.code >= 500 -> throw AddonUnavailable("HTTP ${response.code}")
                         response.code != 429 -> throw AddonException("HTTP ${response.code}")
                         attempt >= MAX_RETRIES -> throw AddonUnavailable("This addon is rate limiting BitChord")
-                        else -> retryAfterMs(response.header("Retry-After"), attempt)
+                        else -> {
+                            ForkAddonLimitsPhone.rateLimited(baseUrl, url) // fork: a 429 teaches a limit (ForkAddonLimitsPhone)
+                            retryAfterMs(response.header("Retry-After"), attempt)
+                        }
                     }
                 }
             }
@@ -647,6 +659,7 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
                 .followSslRedirects(false)
                 .readTimeout(60, TimeUnit.SECONDS)
                 .callTimeout(45, TimeUnit.SECONDS)
+                .addNetworkInterceptor(com.music.bitchord.fork.ForkManifestPlay.redirectGuard) // fork: each redirect hop judged before it is followed (protocol.md §1 Redirects, 2026-11-27)
                 .build()
         }
     }

@@ -52,6 +52,7 @@ object TrackMatcher {
         val isExplicit: Boolean? = null,
         /** Music-video timing includes visual intros/outros that catalogue audio omits. */
         val isVideo: Boolean = false,
+        val isrc: String? = null, // fork: the song's ISRC when the app has one, for the addon rulebook's ISRC-first rule (ForkAddonStream.songIsrc)
     )
 
     fun targetOf(song: Song) = Target(
@@ -61,6 +62,7 @@ object TrackMatcher {
         song.albumName,
         song.isExplicit,
         song.isVideo,
+        ForkAddonStream.songIsrc(song.videoId), // fork: ISRC first (ForkAddonStream.songIsrc)
     )
 
     // ── Asking ──────────────────────────────────────────────────────────────
@@ -205,9 +207,10 @@ object TrackMatcher {
      * track — still plays what the user asked for.
      */
     fun score(candidate: Song, target: Target): Int? {
-        val wanted = parseTitle(target.title, target.artist)
-        val got = parseTitle(candidate.title, candidate.artist)
+        val wanted = parseTitle(target.title, target.artist, forkOther = candidate.title) // fork: an aside both titles carry is no credit on either side (ForkCreditVersion)
+        val got = parseTitle(candidate.title, candidate.artist, forkNamed = "${target.title} ${target.artist}", forkOther = target.title) // fork: a row's credit version must name someone YouTube's side names; an aside both titles carry is no credit (ForkCreditVersion)
         if (wanted.core.isBlank() || got.core.isBlank()) return null
+        val forkMashup = ForkMashup.isMashup(target.title, target.artist) || ForkMashup.isMashup(candidate.title, candidate.artist) // fork: a mashup's title holds other songs' titles, on either side (ForkMashup)
         // Same word, different script: katakana vs romaji is bridged by
         // Hepburn transliteration; kanji has no algorithmic reading and stays
         // exact-only. Past that, a guarded containment absorbs minor
@@ -221,6 +224,7 @@ object TrackMatcher {
             romajiOf(wanted.core) == romajiOf(got.core) -> true
             isTranslationMatch(wanted, got) -> true
             wanted.core.length <= 3 || got.core.length <= 3 -> false
+            forkMashup -> false // fork: no "one contains the other" for a mashup (ForkMashup)
             else -> wanted.core.contains(got.core) || got.core.contains(wanted.core)
         }
         if (!isTitleMatch) return null
@@ -282,7 +286,7 @@ object TrackMatcher {
         // people. This exact exception is what admitted the 3:30 Lovely
         // track for Yo Yo Honey Singh's 3:31 "Brown Rang" video.
             ?: CREDITS_DISAGREE.takeIf {
-                !target.isVideo && withinSeconds(candidate, target, CREDIT_OVERRIDE_SEC)
+                !target.isVideo && !forkMashup && withinSeconds(candidate, target, CREDIT_OVERRIDE_SEC) // fork: + !forkMashup
             }
             ?: return null
         val explicit = explicitScore(target.isExplicit, candidate.isExplicit) ?: return null
@@ -376,7 +380,7 @@ object TrackMatcher {
         val context: Set<String>,
     )
 
-    internal fun parseTitle(raw: String, artist: String = ""): TitleParts {
+    internal fun parseTitle(raw: String, artist: String = "", forkNamed: String? = null, forkOther: String? = null): TitleParts { // fork: + forkNamed, the other side's title and credit; + forkOther, the other side's title (ForkCreditVersion)
         val versions = sortedSetOf<String>()
         val context = mutableSetOf<String>()
         var text = normalize(raw)
@@ -395,6 +399,7 @@ object TrackMatcher {
         repeat(BRACKET_PASSES) {
             if (!BRACKETED.containsMatchIn(text)) return@repeat
             text = BRACKETED.replace(text) { match ->
+                if (!ForkCreditVersion.isCredit(match.groupValues[1], artist, forkNamed, forkOther)) // fork: "(<credited artists> Version)" is a credit, not a take (ForkCreditVersion)
                 classify(match.groupValues[1], versions, context)
                 " "
             }
@@ -1011,6 +1016,7 @@ object TrackMatcher {
         "remastered", "explicit", "clean", "bonus", "track", "deluxe", "original",
         "album", "single", "hd", "hq", "4k", "mp3",
     )
+    internal fun forkTakeOrNoise(word: String) = word in VERSION_WORDS || word in NOISE_WORDS // fork: ForkCreditVersion, a version or noise word keeps the aside a take (protocol.md §7)
 
     private val ALBUM_NOISE_WORDS = setOf(
         "album", "deluxe", "edition", "expanded", "remaster", "remastered",

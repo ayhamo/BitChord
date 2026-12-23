@@ -86,13 +86,14 @@ class MixDeck(
     val analysing: Boolean = false,
     /** Its waveform is being decoded: the popup draws a skeleton where it will be. */
     val decoding: Boolean = false,
+    val keyConfidence: Double = 0.0, // fork: the analysis's key confidence, for the editor's 0.5 pill floor (ForkEditorCard, editor.md §14 rule 19)
 ) {
     fun withWave(low: FloatArray, mid: FloatArray, high: FloatArray, start: Double, end: Double) = MixDeck(
-        title, artist, artworkUrl, bpm, key, durationMs, start, end, low, mid, high, analysing, decoding,
+        title, artist, artworkUrl, bpm, key, durationMs, start, end, low, mid, high, analysing, decoding, keyConfidence, // fork: + keyConfidence
     )
 
     fun withDecoding(decoding: Boolean) = if (decoding == this.decoding) this else MixDeck(
-        title, artist, artworkUrl, bpm, key, durationMs, waveStart, waveEnd, low, mid, high, analysing, decoding,
+        title, artist, artworkUrl, bpm, key, durationMs, waveStart, waveEnd, low, mid, high, analysing, decoding, keyConfidence, // fork: + keyConfidence
     )
 }
 

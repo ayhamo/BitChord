@@ -232,7 +232,7 @@ object AddonAuth {
                 throw e
             } catch (e: AttestRefused) {
                 TrackLog.w(TAG, "addon auth: ${e.message}")
-                Refusal(e.message ?: "Verification refused", System.currentTimeMillis() + e.backoffMs, transient = false)
+                Refusal(e.message ?: "Verification refused", Long.MAX_VALUE, transient = false) // fork: was now + e.backoffMs; this fork's signing key is never accepted, so a refusal holds until restart or a tester code (no re-attesting every 15 min, or every 30 s on "outdated_app")
                     .also { refusal = it }.raise()
             } catch (e: Exception) {
                 val message = "Couldn't reach BitChord's addon verification service"

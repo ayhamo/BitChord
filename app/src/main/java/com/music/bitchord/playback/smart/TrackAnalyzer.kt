@@ -1,5 +1,4 @@
 /*
- * Modeled on Orchard's own TrackAnalyzer (https://github.com/SFG5453/Orchard).
  * Phase 1 was the DSP-only pass (native/analyzer/audio_analysis.cpp); Phase 2
  * adds the Beat This! ONNX model (see [BeatTracker]) and Phase 3 the
  * open-unmix vocal mask (see [VocalTracker]), both over the head and tail of
@@ -107,7 +106,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
      * the work already running instead of only the work not yet queued.
      */
     private val stopped: Boolean
-        get() = ListenTogether.state.value.inParty || AppSettings.karaokeEnabled.value
+        get() = ListenTogether.state.value.inParty || AppSettings.karaokeEnabled.value || ForkAnalysisFocus.movedPast() // fork: also a pass for a song the listener has moved past, on its own
 
     /** The last thermal status the system reported; see [overheated]. */
     @Volatile private var thermalStatus = 0
@@ -192,6 +191,8 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
      */
     private val shortDecodes = ConcurrentHashMap<String, Int>()
 
+    private val oomRetry = ForkOomRetry { SystemClock.elapsedRealtime() } // fork: an OOM is retried, not written off (ForkOomRetry)
+
     /** Tracks already looked for on disk this session; see [restoreOnce]. */
     private val restoreAttempted = ConcurrentHashMap.newKeySet<String>()
 
@@ -264,6 +265,8 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         if (!restoreAttempted.add(trackId)) return
         executor.execute {
             val stored = store.load(trackId) ?: return@execute
+            // fork: a saved one without the model's grid is measured again, once (ForkAnalysisRedo)
+            if (!ForkAutomix.worthStoring(stored) && com.music.bitchord.fork.ForkAnalysisRedo.skipRestore(context.filesDir, trackId)) return@execute
             Log.d(TAG, "Restored analysis for $trackId: bpm=${stored.bpm} conf=${stored.beatConfidence}")
             results.putIfAbsent(trackId, stored)
         }
@@ -306,6 +309,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
      */
     fun request(trackId: String, uri: Uri, durationSeconds: Double) {
         if (trackId.isBlank()) return
+        if (ForkAnalysisProgress.tooLong(trackId, durationSeconds)) return // fork: over 15 minutes isn't analysed, a saved one isn't restored (versions.md "Analysis length")
         // Before anything else this would spend: [analysisUriFor] alone can put
         // a catalogue match on the network for a track the party will never
         // mix. See [stopped].
@@ -317,6 +321,10 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
             restoreOnce(trackId)
             return
         }
+        // fork: a saved analysis is read as soon as its song is wanted (the extension's c022497, 2026-12-08): for a song
+        // on an addon copy, [analysisUriFor] answers null until its YouTube match is found on the network, and the
+        // restore below waited for that, so a saved mix planned without its analysis. Reading the disk costs nothing.
+        restoreOnce(trackId)
         val analysisUri = analysisUriFor(trackId, uri) ?: return
 
         // Only the canonical YouTube rendition of this recording will do, not
@@ -385,11 +393,13 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
             // entry-only estimate: no content end, no mix-out anchor, no vocal
             // mask, which is most of what the outgoing half of a blend reads.
             if (trackId in provisional && !usableComplete) cache.requestAnalysisHead(analysisUri)
+            if (usableComplete && recorded.isUsable && trackId !in provisional && com.music.bitchord.playback.smart.automixv2.ForkV2EvidenceBackfill.claim(trackId)) runCatching { executor.execute { ForkV2EvidencePass.run(context.filesDir, trackId, durationSeconds, { stopped }) { copyToRead(trackId, analysisUri, durationSeconds)?.open } } } // fork: Automix v2 evidence for a song analysed before it, once (ForkV2EvidenceBackfill)
             return
         }
         // The strike count belongs to the attempt that was given up on, not to
         // the track for the rest of the session; a reopened track starts level.
         if (recorded != null && !recorded.isUsable) shortDecodes.remove(trackId)
+        if (recorded != null && !recorded.isUsable) oomRetry.reset(trackId) // fork: so are its OOM strikes
         // One head attempt per track: a partial container that will not parse
         // now is unlikely to parse ten ticks later, and retrying a decode every
         // 250ms would cost more than the analysis it is trying to bring
@@ -406,10 +416,14 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
             cache.requestAnalysisHead(analysisUri)
             return
         }
+        if (usableComplete && !oomRetry.mayRun(trackId)) return // fork: waiting after an OOM (ForkOomRetry)
         if (!running.add(trackId)) return
+        ForkAnalysisProgress.queued(trackId) // fork: the editor's progress row
 
         executor.execute {
             try {
+                ForkAnalysisFocus.enter(trackId, triedRenditions) // fork: so [stopped] can abandon this pass once the song is moved past
+                ForkAnalysisProgress.stage(trackId, if (usableComplete) ForkAnalysisProgress.Stage.AUDIO else ForkAnalysisProgress.Stage.OPENING, refining = usableComplete && trackId in provisional) // fork
                 // Efficient mode yields to decoding and playback rather than
                 // competing for a core. Thread count remains the speed knob.
                 Process.setThreadPriority(
@@ -440,12 +454,15 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
                         results[trackId] = whole
                         provisional.remove(trackId)
                         shortDecodes.remove(trackId)
+                        oomRetry.reset(trackId) // fork
                         // Only the whole-track pass is persisted. A head result
                         // is missing everything past its window — the outro, the
                         // mix-out anchor, the energy curve — and storing one
                         // would freeze a deliberately partial answer in place of
                         // the complete one that supersedes it minutes later.
+                        ForkAnalysisProgress.stage(trackId, ForkAnalysisProgress.Stage.SAVING) // fork
                         store.save(trackId, whole)
+                        com.music.bitchord.fork.ForkAnalysisRedo.measured(context.filesDir, trackId) // fork: a skipped weak restore counts as measured again only now
                         restoreAttempted.add(trackId)
                     } else if (outcome.decodedShort &&
                         shortDecodes.merge(trackId, 1, Int::plus)!! >= MAX_SHORT_DECODE_ATTEMPTS
@@ -483,7 +500,14 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
                 // a different, complete file and deserves its own attempt.
                 // [headWorthTrying] has already made sure the head is not tried
                 // twice, so this cannot spin.
-                if (usableComplete) {
+                // fork: an OutOfMemoryError is about the heap at that moment, not the track, so
+                // below the cap nothing is recorded: any provisional head result stays published
+                // and the next request after ForkOomRetry's wait tries again. At the cap it is
+                // written off as before.
+                val oomRetrying = usableComplete && ForkOomRetry.isOom(error) && oomRetry.retryLater(trackId) // fork
+                val forkCalledOff = stopped // fork: a pass the listener moved past (or a party) is an abort, not the song's failure
+                ForkAnalysisProgress.failed(trackId, error, retrying = forkCalledOff || oomRetrying || !usableComplete) // fork: the row's reason (a head pass's failure isn't the song's)
+                if (usableComplete && !oomRetrying && !forkCalledOff) { // fork: `&& !oomRetrying && !forkCalledOff`
                     // Recorded as ready-but-empty so a track that cannot be
                     // analysed is not retried on every tick for the rest of the
                     // session.
@@ -495,6 +519,15 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
                     provisional.remove(trackId)
                 }
             } finally {
+                // fork: a head attempt is claimed at queueing; one dropped because the song was moved past gives
+                // the claim back, so the song can try again if it comes back into the pair (ForkAnalysisFocus).
+                if (ForkAnalysisFocus.abandoned()) { // as of the pass, not now: a pass that finished keeps its marks
+                    headRendition?.let { headAttempts.remove(it.key) }
+                    ForkAnalysisFocus.untry(triedRenditions) // and the copies it marked as read: none of them was
+                }
+                val forkCalledOff = ForkAnalysisFocus.abandoned() || ListenTogether.state.value.inParty // fork: read before leave(), which forgets the pass
+                ForkAnalysisFocus.leave() // fork
+                ForkAnalysisProgress.ended(trackId, results[trackId]?.takeIf { trackId !in provisional || !usableComplete }?.isUsable, forkCalledOff, shortDecodes.containsKey(trackId)) // fork
                 running.remove(trackId)
                 // The session holds the model's arena and a parsed ONNX graph in native heap for
                 // as long as it is open, which a backgrounded music player cannot justify between
@@ -784,7 +817,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
             // choose wrongly between. With exactly one there is no choice being
             // made, and the worst case degrades from "never analysed" to "a grid
             // measured off the only audio we have".
-            return complete.singleOrNull()?.also {
+            return (complete.singleOrNull() ?: complete.filterNot { ForkAnalysisCopy.isCopy(uri.getQueryParameter("v") ?: "", it.key) }.singleOrNull())?.also { // fork: the #automix copy is the plain entry's own Opus, not a second cut (ForkAnalysisCopy)
                 Log.d(
                     TAG,
                     "Analysing $trackId from its only cached rendition ${it.key}; " +
@@ -955,9 +988,18 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         effectiveDuration: Double,
     ): Structural {
         val structRate = TrackFeatures.sampleRate
-        val decoded = copy.open()?.use { AudioDecoder.decodeRegion(it, 0.0, effectiveDuration) { stopped } }
-            ?: return Structural(null)
-        val (pcm, _) = decoded
+        // fork: resampled to structRate chunk by chunk as it decodes, not decoded whole at the
+        // container's rate first: that held ~104 MB for a 4.5-minute 48 kHz song and ran out of
+        // memory on a 256 MB heap. Same samples as one resample call; see ForkChunkedResampler.
+        val stream = ForkChunkedResampler(structRate, effectiveDuration, TrackFeatures::resample) // fork
+        val waves = ForkMixWavePeaks.Meter(effectiveDuration) // fork: the overview's waveform from this decode
+        copy.open()?.use { source -> // fork
+            AudioDecoder.streamRegion(source, 0.0, effectiveDuration, { stopped }) { chunk, at, rate -> stream.push(chunk, rate); waves.push(chunk, at, rate) } // fork: waves
+        } ?: return Structural(null)
+        val pcm = stream.finish().takeIf { it.decoded } ?: return Structural(null) // fork
+        // fork: an abandoned pass's decode stops short by design; read below as a broken copy, it marked the
+        // song's copy bad or deleted it on an ordinary skip (ForkAnalysisFocus)
+        if (stopped) return Structural(null)
 
         // A decode that stops early is indistinguishable, downstream, from a
         // track that simply goes quiet: [TrackFeatures] is handed the
@@ -968,7 +1010,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         // track being faded out minutes early. Refused outright rather than
         // published, because a missing analysis degrades to a plain crossfade
         // while a confidently wrong one does not degrade at all.
-        val decodedSeconds = if (pcm.sampleRate > 0) pcm.samples.size / pcm.sampleRate else 0.0
+        val decodedSeconds = pcm.inputSeconds // fork: was pcm.samples.size / pcm.sampleRate
         if (decodedSeconds < effectiveDuration * MIN_DECODED_FRACTION) {
             Log.w(
                 TAG,
@@ -1022,11 +1064,10 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
             return Structural(null, decodedShort = true)
         }
 
-        val samples = if (abs(pcm.sampleRate - structRate) > 1.0) {
-            TrackFeatures.resample(pcm.samples, pcm.sampleRate, structRate) ?: return Structural(null)
-        } else {
-            pcm.samples
-        }
+        val samples = pcm.samples ?: return Structural(null) // fork: resampled while decoding (null as the resample's null was)
+        com.music.bitchord.playback.smart.automixv2.ForkV2EvidenceStore.measure(context.filesDir, trackId, samples, structRate) // fork: Automix v2's whole-song evidence from this same buffer
+        com.music.bitchord.playback.smart.automixv2.ForkAppleAnalysisStore.check(trackId, samples, structRate, effectiveDuration) // fork: Apple's beats checked against this copy's onsets (apple-analysis.md rules 3-4)
+        ForkMixWavePeaks.save(context.filesDir, trackId, waves.finish()) // fork: kept for the Automix overview (ForkMixWavePeaks)
 
         return Structural(TrackFeatures.analyze(samples, effectiveDuration))
     }
@@ -1039,6 +1080,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
      */
     private fun analyze(trackId: String, uri: Uri, durationSeconds: Double): WholeTrack {
         val copy = copyToRead(trackId, uri, durationSeconds) ?: return WholeTrack(null)
+        com.music.bitchord.playback.smart.automixv2.ForkAppleAnalysisStore.prefetch(trackId) // fork: Apple's analysis looked up alongside the decode (apple-analysis.md rule 2)
         // Recorded before the outcome is known, because what this gates is
         // whether a *written-off* track is worth reopening, and the answer is
         // only ever "yes" for a copy that has not been read yet. Recording it on
@@ -1069,6 +1111,8 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         // held while the models ran, in a process that was reaching a 256 MB heap limit and had
         // died on it. Returning is what releases them — a `val` cannot be nulled, and a narrower
         // scope alone does not make ART treat one as dead.
+        if (ForkAnalysisProgress.tooLong(trackId, effectiveDuration)) return WholeTrack(null) // fork: the file's own length, before anything is decoded
+        ForkAnalysisProgress.stage(trackId, ForkAnalysisProgress.Stage.DECODING) // fork
         val structural = structure(trackId, uri, copy, effectiveDuration)
         // A party started while Pass 1 was decoding. Dropped as "no result"
         // rather than as a failure — the track was never measured, so nothing
@@ -1088,11 +1132,13 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         // moments, so the middle is never decoded for this. Both models read the same decoded
         // window, so its stereo buffer is paid for once. The spans match the loop mix's searches:
         // its incoming loop is looked for in the first 45 s, its outgoing one in the last 60.
+        ForkAnalysisProgress.stage(trackId, ForkAnalysisProgress.Stage.MODELS) // fork
         val span = modelWindowSeconds()
         // Spans that the windows tile exactly, overlaps included: one window more
         // here is a whole extra pass of both models.
         val headEnd = minOf(effectiveDuration, HEAD_MODEL_WINDOWS * span - (HEAD_MODEL_WINDOWS - 1) * WINDOW_OVERLAP_SECONDS)
         val tailStart = max(0.0, effectiveDuration - (TAIL_MODEL_WINDOWS * span - (TAIL_MODEL_WINDOWS - 1) * WINDOW_OVERLAP_SECONDS))
+        val forkApple = com.music.bitchord.playback.smart.automixv2.ForkAppleAnalysisStore.take(trackId, effectiveDuration, modelWindows(headEnd, tailStart, effectiveDuration, span)) // fork: Apple's beats and vocals in place of both models (apple-analysis.md rule 5)
         val regions = ArrayList<Region>()
         for ((from, to) in modelWindows(headEnd, tailStart, effectiveDuration, span)) {
             // Checked between windows: an abort leaves a window missing, which
@@ -1101,13 +1147,15 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
             // standing in. A result assembled out of a half-finished analysis
             // is worse than none.
             if (stopped) return WholeTrack(null)
-            region(openSource, from, to, features)?.let(regions::add)
+            region(openSource, from, to, features, withBeats = false, forkVocals = forkApple?.vocalWindows == null)?.let(regions::add) // fork: withBeats = false (the beats run over ForkBeatSpans' spans below); no vocal model when Apple's mask is used (it runs when Apple has none, 5.8)
         }
         if (stopped) return WholeTrack(null)
 
-        val beats = seamBeats(regions)
-        val headSide = beatSide(beats, 0.0, headEnd)
-        val tailSide = beatSide(beats, tailStart, effectiveDuration)
+        // fork: Beat This! over one 59 s span at each end, as the Morphe phone's analyser (ForkBeatSpans); was seamBeats(regions)
+        val (headSpan, tailSpan) = ForkBeatSpans.spans(effectiveDuration)
+        val headSide = forkApple?.headSide ?: forkBeatSpan(openSource, headSpan) // fork: Apple's beat track when its analysis is used (the model when Apple has none, 5.8)
+        val tailSide = forkApple?.tailSide ?: if (tailSpan == null) headSide else forkBeatSpan(openSource, tailSpan) ?: ForkBeatSpans.before(tailSpan)?.let { forkBeatSpan(openSource, it) } // fork: Apple's; a beatless end reads the 59 s before it (ForkBeatSpans.before)
+        if (stopped) return WholeTrack(null)
         val headGrid = headSide?.toGrid()
         val tailGrid = tailSide?.toGrid()
 
@@ -1163,7 +1211,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
                 vocalProbability = features.vocalProbability,
                 headBeats = headSide,
                 tailBeats = tailSide,
-                vocalWindows = regions.mapNotNull { it.vocalWindow },
+                vocalWindows = forkApple?.vocalWindows ?: regions.mapNotNull { it.vocalWindow }, // fork: Apple's vocal mask when its analysis is used
                 levelWindows = regions.mapNotNull { it.levelWindow },
             ),
         )
@@ -1230,6 +1278,16 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
             }
         }
         return windows
+    }
+
+    /** Fork: the model's beats over [span], decoded on its own as the Morphe phone's analyser does ([ForkBeatSpans]). */
+    private fun forkBeatSpan(openSource: () -> MediaDataSource?, span: Pair<Double, Double>): BeatSide? {
+        if (stopped || span.second - span.first < 1.0) return null
+        val (stereo, actualStart) = openSource()?.use { AudioDecoder.decodeRegionStereo(it, span.first, span.second) { stopped } } ?: return null
+        if (stereo.left.size < stereo.sampleRate) return null
+        return runCatching { ForkBeatSpans.track(tracker, stereo.left, stereo.right, kotlin.math.round(stereo.sampleRate).toInt(), actualStart) }
+            .onFailure { Log.w(TAG, "Beat span [${span.first}, ${span.second}) failed", it) }
+            .getOrNull()
     }
 
     /** One beat list across the windows: at each overlap, the earlier window's beats before its midpoint, the later's after. */
@@ -1301,6 +1359,8 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         endSeconds: Double,
         features: TrackFeatures.Features?,
         deriveFeatures: Boolean = false,
+        withBeats: Boolean = true, // fork
+        forkVocals: Boolean = true, // fork: false when Apple's vocal mask replaces the model (ForkAppleAnalysisStore)
     ): Region? {
         val decoded = openSource()?.use { AudioDecoder.decodeRegionStereo(it, startSeconds, endSeconds) { stopped } }
             ?: run {
@@ -1329,9 +1389,9 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         // process was dying. Same reasoning [derived] already had, one level further out.
         val inputs = regionInputs(stereo, seconds, deriveFeatures)
 
-        val vocalValues = if (features != null) vocalValues(stereo) else null
+        val vocalValues = if (features != null && forkVocals) vocalValues(stereo) else null // fork: && forkVocals
         return Region(
-            grid = inputs.forModel?.let { tracker.track(it, offsetSeconds = actualStart) },
+            grid = inputs.forModel?.takeIf { withBeats }?.let { tracker.track(it, offsetSeconds = actualStart) }, // fork: takeIf { withBeats }
             vocalMask = if (features != null && vocalValues != null) vocalMask(vocalValues, features, actualStart) else null,
             seconds = seconds,
             features = inputs.derived,
@@ -1528,6 +1588,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         toSeconds: Double,
         bins: Int,
     ): MixWaveform.Bands? {
+        ForkMixWavePeaks.region(context.filesDir, trackId, fromSeconds, toSeconds, bins)?.let { Log.d(TAG, "Mix waveform $trackId: from the analysis's peaks"); return MixWaveform.Bands(it.low, it.mid, it.high, decodedFrom = fromSeconds) } // fork: no second decode (ForkMixWavePeaks)
         // Not [analysisUriFor]: that starts a catalogue search, and this only
         // wants whatever analysis already settled on.
         val analysisUri = if (uri.getQueryParameter("v") != null || uri.authority != "source") {
@@ -1541,6 +1602,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         val bands = copy.open()?.use { source ->
             MixWaveform.build(source, fromSeconds, toSeconds, bins) { stopped }
         }
+        if (bands != null && ForkMixWaveBackfill.claim(trackId)) runCatching { executor.execute { ForkMixWaveBackfill.run(context.filesDir, trackId, durationSeconds, { stopped }) { copy.open() } } } // fork: peaks for the next open (ForkMixWaveBackfill)
         Log.d(
             TAG,
             "Mix waveform $trackId: copy ${chosen - began}ms, decode ${SystemClock.elapsedRealtime() - chosen}ms, " +
@@ -1561,6 +1623,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         provisional.clear()
         restoreAttempted.clear()
         shortDecodes.clear()
+        oomRetry.clear() // fork
         badRenditions.clear()
         triedRenditions.clear()
         discarded.clear()

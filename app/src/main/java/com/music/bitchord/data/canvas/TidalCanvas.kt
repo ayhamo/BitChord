@@ -46,7 +46,7 @@ object TidalCanvas {
             .toString()
 
         val body = canvasGet(url, mapOf("X-Tidal-Token" to EMBED_TOKEN, "User-Agent" to CANVAS_UA))
-            ?: return null
+            ?: return ForkCanvasLookup.failed("Tidal: no answer") // fork: was `return null`
         val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return null
 
         // The response carries a section per result type even when only one
@@ -104,7 +104,7 @@ object TidalCanvas {
             .toString()
 
         val body = canvasGet(url, mapOf("X-Tidal-Token" to EMBED_TOKEN, "User-Agent" to CANVAS_UA))
-            ?: return null
+            ?: return ForkCanvasLookup.failed("Tidal: no answer") // fork: was `return null`
         val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return null
         val items = root["albums"]?.jsonObject?.get("items")?.jsonArray ?: return null
 
@@ -141,7 +141,7 @@ object TidalCanvas {
         wantName: String,
         wantArtist: String,
     ): Boolean {
-        if (gotName.normalizeForMatch() != wantName.normalizeForMatch()) return false
+        if (!titlesMatch(gotName, wantName)) return false // fork: was normalizeForMatch() !=, "" == "" for non-Latin titles
         val wanted = splitArtists(wantArtist)
         val credited = gotArtists.map { it.normalizeForMatch() }.filter { it.isNotBlank() }
         if (wanted.isEmpty() || credited.isEmpty()) return false

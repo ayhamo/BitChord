@@ -85,7 +85,7 @@ object AppUpdateChecker {
      * transferred repo's old address on to its new one, so after the move both
      * may answer with the same releases. Either way the newest version wins.
      */
-    private val RELEASE_REPOS = listOf("TeamBitChord/BitChord", "kushagrasinghx/BitChord")
+    private val RELEASE_REPOS = listOf("ayhamo/BitChord") // fork: this fork's releases (fork-v<version>), not upstream's
 
     private fun releasesUrl(repo: String) = "https://api.github.com/repos/$repo/releases"
     private fun latestReleaseUrl(repo: String) = "${releasesUrl(repo)}/latest"
@@ -130,7 +130,8 @@ object AppUpdateChecker {
             val release = candidate.release
             val url = release["html_url"]?.jsonPrimitive?.contentOrNull ?: return@runCatching
             val asset = candidate.asset
-            if (isNewer(candidate.version, BuildConfig.VERSION_NAME)) {
+            val notes = release["body"]?.jsonPrimitive?.contentOrNull
+            if (com.music.bitchord.fork.ForkAppBuild.offers(candidate.version, com.music.bitchord.fork.ForkAppBuild.buildOf(notes), BuildConfig.VERSION_NAME, BuildConfig.FORK_BUILD, ::isNewer)) { // fork: was isNewer(version, VERSION_NAME); a same-version rebuild is offered by its build number
                 _available.value = UpdateInfo(
                     version = candidate.version,
                     releaseUrl = url,
@@ -162,7 +163,7 @@ object AppUpdateChecker {
             } else {
                 val release = parsed as? JsonObject ?: return@runCatching null
                 val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull ?: return@runCatching null
-                Candidate(release, tag.removePrefix("v"), selectUpdateApk(release, abis, prefix))
+                Candidate(release, tag.removePrefix("fork-").removePrefix("v"), selectUpdateApk(release, abis, prefix)) // fork: tags are fork-v<version>
             }
         }.getOrNull()
 

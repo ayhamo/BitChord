@@ -99,11 +99,7 @@ object YtMusicRepository {
     suspend fun home(chipParams: String? = null): Result<HomeFeed> =
         call(if (chipParams == null) "home" else "home:chip") {
             val home = Innertube.browse("FEmusic_home", chipParams)
-            HomeFeed(
-                shelves = InnertubeParser.parseHome(home),
-                continuation = InnertubeParser.continuationToken(home),
-                chips = InnertubeParser.parseHomeChips(home),
-            )
+            com.music.bitchord.data.innertube.ForkHomeFeedParser.parse(home) // fork: YouTube Music's Home 1:1; was HomeFeed(parseHome, continuationToken, parseHomeChips)
         }
 
     /** Recently played is rendered independently, at the top of the Play page. */
@@ -126,11 +122,7 @@ object YtMusicRepository {
      * FEmusic_new_releases are one-shot and don't participate.
      */
     suspend fun moreHome(token: String): Result<HomeFeed> = call("home:more") {
-        val response = Innertube.browseContinuation(token)
-        HomeFeed(
-            shelves = InnertubeParser.parseHomeContinuation(response),
-            continuation = InnertubeParser.continuationToken(response),
-        )
+        com.music.bitchord.data.innertube.ForkHomeFeedParser.more(token) // fork: was HomeFeed(parseHomeContinuation(Innertube.browseContinuation(token)), continuationToken(response))
     }
 
     /**
@@ -356,6 +348,10 @@ object YtMusicRepository {
             InnertubeParser.parseHome(Innertube.browse(browseId, params))
         }.also { result -> result.getOrNull()?.let { moodGenreShelfCache.putIfAbsent(key, it) } }
     }
+
+    /** Fork: a Home shelf's See all page (Revived fbd0a9a0); grids and all, see ForkShelfMore.parsePage. */
+    suspend fun browseShelves(browseId: String, params: String? = null): Result<List<HomeShelf>> = // fork
+        call("browse-shelves:$browseId") { com.music.bitchord.data.innertube.ForkShelfMore.parsePage(Innertube.browse(browseId, params)) } // fork
 
     /** A category card borrows the first real cover from the playlists it opens. */
     suspend fun moodGenreArtwork(browseId: String, params: String?): Result<String?> =
@@ -694,7 +690,9 @@ object YtMusicRepository {
      */
     suspend fun radio(videoId: String, preferVideo: Boolean = false): Result<List<Song>> =
         call("radio:$videoId:$preferVideo") {
-            InnertubeParser.parseWatchQueue(Innertube.next(videoId), preferVideo = preferVideo)
+            val forkToken = com.music.bitchord.playback.ForkQueueChips.radioToken() // fork
+            val forkNext = Innertube.next(videoId) // fork: the queue chips ride on the same answer
+            InnertubeParser.parseWatchQueue(forkNext, preferVideo = preferVideo).also { com.music.bitchord.playback.ForkQueueChips.record(videoId, forkNext, it, forkToken) } // fork
         }
 
     /**

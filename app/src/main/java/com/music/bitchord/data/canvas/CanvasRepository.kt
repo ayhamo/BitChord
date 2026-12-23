@@ -76,6 +76,7 @@ object CanvasRepository {
     suspend fun canvasFor(song: Song): CanvasArtwork? {
         // Only skip when there is no catalogue identity to search on.
         if (song.videoId.isBlank() && (song.localUri != null || song.localPath != null)) return null
+        com.music.bitchord.data.navidrome.NavidromeClips.canvasFor(song)?.let { return it } // fork: a Navidrome song's own clips before any catalogue search
 
         val title = song.title.cleaned()
         val artist = song.artist.cleaned()
@@ -86,27 +87,13 @@ object CanvasRepository {
         // late arrival look like a different question and run the whole chain
         // a second time. [reusable] decides when the earlier answer still
         // stands instead.
-        val album = song.albumName
+        val album = song.albumName.takeUnless { com.music.bitchord.data.navidrome.NavidromeSettings.isNavidromeId(song.videoId) } // fork: a server album can be a collection that rejected every right hit
         val spotifyFirst = AppSettings.effectivePrioritizeSpotifyCanvas.value
         val spotifyDisabled = AppSettings.disableSpotifyCanvas.value
         val key = cacheKey("song|${song.videoId}", spotifyFirst, spotifyDisabled)
 
         return resolve(key, album != null) {
-            if (spotifyFirst) {
-                firstHit(
-                    { if (AppSettings.disableSpotifyCanvas.value) null else SpotifyCanvas.search(title, artist, album) },
-                    { AppleMusicCanvas.search(title, artist, album) },
-                    { TidalCanvas.search(title, artist, album) },
-                    { CommunityCanvas.search(title, artist, album) },
-                ) { it.matches(title, artist, album) }
-            } else {
-                firstHit(
-                    { AppleMusicCanvas.search(title, artist, album) },
-                    { TidalCanvas.search(title, artist, album) },
-                    { CommunityCanvas.search(title, artist, album) },
-                    { if (AppSettings.disableSpotifyCanvas.value) null else SpotifyCanvas.search(title, artist, album) },
-                ) { it.matches(title, artist, album) }
-            }
+            firstHit(*com.music.bitchord.fork.ForkCanvasSources.song(song, title, artist, album, spotifyFirst)) { it.matches(title, artist, album) } // fork: the canvas rulebook's sources and order (+ the music video, anonymous Spotify, saved lookups); was Apple, Tidal, Community, Spotify (Spotify first when prioritised)
         }
     }
 
@@ -202,7 +189,7 @@ object CanvasRepository {
 
     /** Provider settings are part of the question, not just the search order. */
     private fun cacheKey(base: String, spotifyFirst: Boolean, spotifyDisabled: Boolean): String =
-        "$base|spotifyFirst=$spotifyFirst|spotifyDisabled=$spotifyDisabled"
+        "$base|spotifyFirst=$spotifyFirst|spotifyDisabled=$spotifyDisabled" + com.music.bitchord.fork.ForkCanvasSources.keySuffix() // fork: + the switches that decide which sources are asked
 
     private suspend fun resolve(
         key: String,
@@ -216,9 +203,11 @@ object CanvasRepository {
                 ) return@withLock it.artwork
             }
         }
-        val found = withContext(Dispatchers.IO) { lookUp() }
+        if (ForkCanvasLookup.skips(key, withAlbum)) return@withLock null // fork: a lookup that failed is not asked again within a minute
+        val forkScope = ForkCanvasLookup.Scope() // fork: where the providers report a failure
+        val found = withContext(Dispatchers.IO + forkScope.context) { lookUp() } // fork: + forkScope.context
         if (AppSettings.disableSpotifyCanvas.value && found?.source == CanvasSource.SPOTIFY) return@withLock null
-        synchronized(cache) { cache[key] = Entry(found, withAlbum) }
+        if (ForkCanvasLookup.keeps(key, withAlbum, found != null, forkScope)) synchronized(cache) { cache[key] = Entry(found, withAlbum) } // fork: a failed lookup is not cached as "no clip"
         found
     }
 
@@ -246,7 +235,7 @@ object CanvasRepository {
     ): CanvasArtwork? {
         for (source in sources) {
             val found = runCatching { source() }
-                .onFailure { Log.d(TAG, "source failed: ${it.message}") }
+                .onFailure { Log.d(TAG, "source failed: ${it.message}"); ForkCanvasLookup.fail("a source threw: ${it.message}") } // fork: + the failure report
                 .getOrNull()
                 ?: continue
             if (!accept(found)) {

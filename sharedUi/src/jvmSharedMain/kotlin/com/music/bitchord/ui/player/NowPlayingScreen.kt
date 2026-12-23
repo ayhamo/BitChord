@@ -174,6 +174,7 @@ import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.PLAYER_ART_PX
 import com.music.bitchord.data.model.QueueEntryIdentity
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.isNavidromeRadio
 import com.music.bitchord.data.model.usesDeviceLikes
 import com.music.bitchord.playback.BACK_RESTARTS_AFTER_MS
 import dev.chrisbanes.haze.HazeState
@@ -367,7 +368,7 @@ private fun PlayerMeshBackdrop(
         ArtworkMeshBackdrop(
             mesh = mesh,
             seam = { seam.value },
-            modifier = modifier.graphicsLayer { this.alpha = alpha() },
+            modifier = modifier.graphicsLayer { this.alpha = alpha() }.forkBackdropPulse(), // fork: PC-only pulse and Bass glow on the default theme too, a bare Modifier on the phone (ForkBackdropPulse)
             mix = mix,
             currentIsOutgoing = entry == mix?.outgoing,
             directSelection = ambient.direct,
@@ -657,8 +658,7 @@ private fun WhileShown(shown: () -> Boolean, content: @Composable () -> Unit) {
  * longer goes full bleed at these widths, but the switch is still listed
  * there, unchanged, until that is decided on its own.
  */
-fun fullBleedArtworkAvailable(windowWidth: Dp): Boolean =
-    playerFillsWindow(windowWidth) || tabletSizedPlayer(windowWidth)
+fun fullBleedArtworkAvailable(windowWidth: Dp): Boolean = true // fork: was playerFillsWindow(windowWidth) || tabletSizedPlayer(windowWidth); any portrait window honours it (forkBigArtFits)
 
 /**
  * Whether a player given the whole of a window this wide is still narrow enough
@@ -987,6 +987,8 @@ fun NowPlayingScreen(
     onLiveCanvasChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val lyrics = forkLyricsForView(lyrics) // fork: the rulebook's instrumental gaps (lyrics.md §6.1)
+    ForkTrackLyricsOffset(song.videoId) // fork: this song's lyrics offset applies (lyrics.md §3)
     val density = LocalDensity.current
     val haptics = rememberHaptics()
 
@@ -994,6 +996,8 @@ fun NowPlayingScreen(
     // every surface below reads the same value rather than each triggering
     // its own extraction.
     val remoteArt = rememberRemoteArtworkUrl(song)
+    ForkPreloadCovers(queue, song) // fork: next covers warmed, no black player at a track change
+    ForkBestPartFollow(song, lyrics) // fork: the song's synced lyrics and best part for the canvas, menus and the Best part button (ForkBestPartChip.kt)
     // This is produced by the palette's existing 128 px decode and cache. It
     // samples the upper band rather than the whole sleeve because that is what
     // lies beneath the status bar when the player expands to full bleed.
@@ -1034,7 +1038,7 @@ fun NowPlayingScreen(
 
     val syncedLyricsEnabled by PlayerSettings.syncedLyrics.collectAsStateWithLifecycle()
     val hideLyricsPreview by PlayerSettings.hideLyricsPreview.collectAsStateWithLifecycle()
-    val lyricsOffsetMs by PlayerSettings.lyricsOffsetMs.collectAsStateWithLifecycle()
+    val lyricsOffsetMs by forkCombinedLyricsOffset() // fork: + the song's offset (lyrics.md §3); was PlayerSettings.lyricsOffsetMs
     // A lambda, not a value: read by the lyric strip and panel in scopes of
     // their own, so a tick recomposes them and not the player around them.
     val lyricsPlayhead = rememberLyricPlayhead(position)
@@ -1065,8 +1069,8 @@ fun NowPlayingScreen(
     val squareVideo = videoMode && VideoThumbnails.square
     val fullCanvasWindow = playerFillsWindow(windowWidth)
     val fullBleedArt by PlayerSettings.fullBleedArtwork.collectAsStateWithLifecycle()
-    val sessionCanvas = rememberCanvasArtwork(song)?.takeUnless { videoMode }
-        ?.nowPlayingRendition(fullCanvasWindow)
+    val (forkCanvas, forkLandscapeClip) = forkCanvases(rememberCanvasArtwork(song)?.takeUnless { videoMode }, fullCanvasWindow, windowWidth, windowHeight) // fork: the two switches, landscape's backdrop
+    val sessionCanvas = forkCanvas?.nowPlayingRendition(fullCanvasWindow) // fork: was rememberCanvasArtwork(song)?.takeUnless { videoMode }?.nowPlayingRendition(...)
     val coverEntry = remember(song.videoId, song.queueEntryId, queue, queueIndex) {
         coverOccurrence(song, queue, queueIndex)
     }
@@ -1107,7 +1111,7 @@ fun NowPlayingScreen(
     val staticCanvasMix = pair?.started == true && !pair.liveOutgoing
     // A non-Spotify outgoing clip stops on its frame as the reveal begins.
     val freezeOutgoingCanvas = pair?.liveOutgoing == true && pair.freezeOutgoing
-    val incomingFullWindow = !sideways && fullCanvasWindow && pair?.incomingClip?.source == CanvasSource.SPOTIFY
+    val incomingFullWindow = !sideways && fullCanvasWindow && pair?.incomingClip?.source?.fillsPhone == true // fork: was == SPOTIFY
     LaunchedEffect(sideways) { if (!sideways) fullscreenRequested = false }
     // A tablet is the other way round: landscape is where it is usually held,
     // so the video stays in the player there as it does upright, and full
@@ -1592,6 +1596,7 @@ fun NowPlayingScreen(
             )
         }
     }
+    val (forkClipPlays, forkArtAwake) = forkPlayerState(isPlaying, isLoading, song, position, canvas != null, playerFillsWindow(windowWidth), windowWidth, windowHeight) // fork: a stall is not a pause, a station's clock, the big art's pause, the PC menu's
     // Full-bleed is a phone idiom. What the width has to rule out is a player
     // running a foot wider than the column of controls under it — edge to edge
     // meaning "a picture, and separately some controls" rather than "the
@@ -1605,15 +1610,15 @@ fun NowPlayingScreen(
     // ignored [fullBleedArt] entirely, so turning the setting off still left a
     // clip running the full screen. CanvasArtworkPlayer masks itself on every
     // API level now, and both layers answer to this.
-    val spotifyCanvasOnPhone = canvas?.source == CanvasSource.SPOTIFY &&
-        playerFillsWindow(windowWidth)
+    val spotifyCanvasOnPhone = canvas?.source?.fillsPhone == true && // fork: was == SPOTIFY
+        forkFillsScreen(canvas, playerFillsWindow(windowWidth), windowWidth, windowHeight) // fork: was playerFillsWindow(windowWidth)
     // Spotify Canvas is the player background on a phone, independent of the
     // still-art full-bleed preference. Other providers and static artwork keep
     // answering to that preference exactly as before.
     // A music video sits in the card's place at its own 16:9, never full bleed.
     val heroMode = !videoMode && (
         spotifyCanvasOnPhone ||
-            (fullBleedArt && playerFillsWindow(windowWidth))
+            (fullBleedArt && forkBigArtFits(playerFillsWindow(windowWidth), windowWidth, windowHeight) && forkArtAwake) // fork: was playerFillsWindow(windowWidth); paused, the small cover
         )
 
     // Whether there's a still image to blow out — a placeholder tile is a card
@@ -1668,7 +1673,7 @@ fun NowPlayingScreen(
     // clip goes, rather than a frame later with no artwork anywhere.
     val heroClip = canvas?.takeIf { heroMode && !collapsePastHalf }
     val spotifyCanvasFullscreen = spotifyCanvasOnPhone &&
-        heroClip?.source == CanvasSource.SPOTIFY
+        heroClip?.source?.fillsPhone == true // fork: was == SPOTIFY
     val spotifyCanvasPresentation = spotifyCanvasFullscreen && canvasRendered
     // The clip's player, which outlives [heroClip] by the second half of a
     // collapse: mounted from the moment the player is asked back, and let go
@@ -1688,9 +1693,10 @@ fun NowPlayingScreen(
         heroMode && (!(lyricsOpen || queueOpen) || !collapseDone)
     }
     val clipFullscreen = spotifyCanvasOnPhone &&
-        heroClipMounted?.source == CanvasSource.SPOTIFY
+        heroClipMounted?.source?.fillsPhone == true // fork: was == SPOTIFY
+    val forkIntro = rememberForkBackdropIntro(heroClipMounted?.url, clipFullscreen && fullBleedArt) // fork: Fullscreen off, no big art before the video
     val clipPortrait = !clipFullscreen &&
-        heroClipMounted != null && canvasAspect > 0f && canvasAspect < 1f
+        heroClipMounted != null && com.music.bitchord.data.canvas.ForkCanvasRules.tallAspect(canvasAspect) // fork: the canvas rulebook's tall clip (rule 8.1: height / width over 1.2 and under 1.45, Apple's 3:4); was any aspect under 1
 
     // The setting defaults on, restoring the five-second stand-down, but the
     // listener can keep the deck open indefinitely from Spotify integration.
@@ -2016,7 +2022,7 @@ fun NowPlayingScreen(
             )
         }
         if (lyricsOffsetOpen) {
-            LyricsOffsetSheet(
+            ForkLyricsOffsetSheet( // fork: this song's and the global offset (lyrics.md §3); was LyricsOffsetSheet
                 hazeState = playerHaze,
                 onDismiss = onDismissLyricsOffset,
             )
@@ -2081,7 +2087,7 @@ fun NowPlayingScreen(
         movableContentOf<Modifier> { backdropModifier ->
             key(currentBlurSnapKey.value) {
                 FullArtworkBlurBackdrop(
-                    currentFullArtworkBlurImage.value, backdropModifier,
+                    currentFullArtworkBlurImage.value, backdropModifier.forkBackdropPulse(), // fork: PC-only pulse, a bare Modifier on the phone (ForkBackdropPulse)
                     currentBlurMix.value, currentBlurIsOutgoing.value,
                     immediate = directBlur.value,
                 )
@@ -2357,6 +2363,7 @@ fun NowPlayingScreen(
                                 ?.let { it.start..it.end },
                             onScrub = onScrub,
                             onScrubFinished = onScrubFinished,
+                            forkSongId = song.videoId, // fork: the best part's mark is this song's only
                         ) {
                             PlaybackQualityLabel(
                                 song = song,
@@ -2442,6 +2449,7 @@ fun NowPlayingScreen(
                 }
             }
 
+            forkPublishWideSong(song) // fork: the PC's lyric header and music-video layout read the song (ForkWideLyrics.kt)
             Box(modifier = Modifier.fillMaxSize().then(dockHost)) {
                 LandscapePlayerLayout(
                     pane = when {
@@ -2458,13 +2466,14 @@ fun NowPlayingScreen(
                                 .hazeSource(playerHaze)
                                 .then(if (!frostOff) Modifier.hazeSource(queueHaze, zIndex = -1f) else Modifier),
                         )
+                        forkLandscapeClip?.let { ForkLandscapeBackdrop(it, fullArtworkBlurImage, forkClipPlays, dockMoving, dimmed = lyricsOpen || queueOpen, modifier = backgroundModifier) } // fork
                     },
                     artwork = { artworkModifier ->
                         LandscapeArtwork(
                             art = art,
                             autoMixFrames = autoMixFrames,
                             artLoaded = coverLoaded(),
-                            canvas = canvas,
+                            canvas = canvas.takeUnless { it?.url == forkLandscapeClip?.url }, // fork: the backdrop's own clip never plays twice; the server's cover clip stays in the sleeve
                             canvasPair = pair,
                             canvasRendered = canvasRendered,
                             isPlaying = isPlaying,
@@ -2520,7 +2529,7 @@ fun NowPlayingScreen(
                                     // let go of on the way, as the portrait
                                     // sleeve's are: the cover does neither.
                                     val t = dockT()
-                                    val scale = if (t >= 1f) landscapeArtScale else 1f + (landscapeArtScale - 1f) * t
+                                    val scale = forkVideoArtScale(if (t >= 1f) landscapeArtScale else 1f + (landscapeArtScale - 1f) * t) // fork: no paused shrink on the PC watch layout's video stage (ForkMusicVideoLayout.kt)
                                     scaleX = scale
                                     scaleY = scale
                                     translationX = if (t >= 1f) swipeSettle.value else swipeSettle.value * t
@@ -2528,7 +2537,7 @@ fun NowPlayingScreen(
                                 // With a panel up the sleeve is the way back to
                                 // the player, as the portrait thumbnail is.
                                 .clickable(
-                                    enabled = panelOpen,
+                                    enabled = panelOpen && !LocalForkVideoWatch.current, // fork: the PC watch layout's video is not the way back (ForkMusicVideoLayout.kt)
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
                                 ) {
@@ -2561,7 +2570,7 @@ fun NowPlayingScreen(
                                             onRenderedChanged = { videoRendered = it },
                                             modifier = Modifier.fillMaxSize(),
                                         )
-                                        if (!panelOpen) {
+                                        if (!panelOpen || LocalForkVideoWatch.current) { // fork: the PC watch layout keeps the video's corner buttons beside a panel (ForkMusicVideoLayout.kt)
                                             VideoCornerControls(
                                                 fullscreen = false,
                                                 onToggleFullscreen = enterFullscreen,
@@ -2635,6 +2644,7 @@ fun NowPlayingScreen(
                                         ?.let { it.start..it.end },
                                     onScrub = onScrub,
                                     onScrubFinished = onScrubFinished,
+                                    forkSongId = song.videoId, // fork: the best part's mark is this song's only
                                 ) {
                                     PlaybackQualityLabel(
                                         song = song,
@@ -2747,7 +2757,7 @@ fun NowPlayingScreen(
                             onSongMenu = onQueueSongMenu,
                             onDragActiveChange = onQueueDragActiveChange,
                             onSwipeToQueue = onQueueSwipeToQueue,
-                            gesturesEnabled = queueOpen && !lyricsOpen && !queueDragging,
+                            gesturesEnabled = (queueOpen || LocalForkVideoWatch.current) && !lyricsOpen && !queueDragging, // fork: the PC watch layout's "Up next" is always shown (ForkMusicVideoLayout.kt)
                             undoNotice = queueUndoNotice,
                             selection = queueSelection,
                             onBulkAction = onQueueBulkAction,
@@ -2825,7 +2835,8 @@ fun NowPlayingScreen(
                             trackKey = song.videoId,
                             modifier = Modifier
                                 .then(if (!frostOff) Modifier.hazeSource(queueHaze, zIndex = -1f) else Modifier)
-                                .graphicsLayer { alpha = 1f - fullArtworkBackdropAlpha },
+                                .graphicsLayer { alpha = 1f - fullArtworkBackdropAlpha }
+                                .forkBackdropPulse(), // fork: ForkBackdropPulse
                         )
                     }
                     if (artworkMeshBackdrop) {
@@ -2905,13 +2916,13 @@ fun NowPlayingScreen(
                     CanvasPresentationHost(heroClipMounted, standbyClip) { clip, standby ->
                         val stillStart = remember(clip.url) { if (standby) null else stillAtMount() }
                         var slotAspect by remember { mutableFloatStateOf(0f) }
-                        val fullscreen = fullCanvasWindow && clip.source == CanvasSource.SPOTIFY
+                        val fullscreen = fullCanvasWindow && clip.source.fillsPhone // fork: was == SPOTIFY
                         val portrait = !fullscreen && slotAspect > 0f && slotAspect < 1f
                         val bottom = if (portrait) canvasBottom(slotAspect) else 0.dp
 
                         CanvasArtworkPlayer(
                             canvas = clip,
-                            isPlaying = isPlaying,
+                            isPlaying = forkClipPlays, // fork: was isPlaying
                             // Paused for the whole collapse into the queue/lyrics panel
                             // and back, not just once it hands off to the still frame at
                             // p >= 0.5 — see [CanvasArtworkPlayer.pausedForTransition].
@@ -2951,6 +2962,7 @@ fun NowPlayingScreen(
                             //
                             // Out of sight altogether while its still stands in for it.
                             presentationAlpha = {
+                                (if (standby) 1f else forkIntro.alpha) * // fork: * forkIntro.alpha
                                 if (gesturePair != null || stillTakesOver()) 0f
                                 else if (standby) clipTransitionAlpha()
                                 else if (staticCanvasMix) {
@@ -2965,7 +2977,7 @@ fun NowPlayingScreen(
                                     outgoingArtworkTailAlpha(pair.reveal()) * clipTransitionAlpha()
                                 }
                                 else if (pair != null && !pair.sharesClip && (portrait || fullscreen) &&
-                                    pair.incomingClip?.source != CanvasSource.SPOTIFY &&
+                                    pair.incomingClip?.source?.fillsPhone != true && // fork: was != SPOTIFY
                                     (pair.liveIncoming || autoMixFrames?.incoming != null)
                                 ) (1f - pair.reveal()) * clipTransitionAlpha()
                                 else clipTransitionAlpha()
@@ -2989,7 +3001,7 @@ fun NowPlayingScreen(
                             },
                             onRenderedChanged = {
                                 if (standby) pair?.reportIncoming(it) else {
-                                    canvasSurfaceRendered = it
+                                    forkIntro.rendered(it) { r -> canvasSurfaceRendered = r } // fork: was canvasSurfaceRendered = it
                                     pair?.reportOutgoing(it)
                                 }
                             },
@@ -3109,7 +3121,7 @@ fun NowPlayingScreen(
                                 // blur the playing Canvas live themselves, and the
                                 // deck's glass under them would be a second live blur
                                 // of the same video for a deck nobody can see.
-                                if (reduceDynamicBlur || !renderEffectBlurSupported || overlayOpen.value) {
+                                if (true || reduceDynamicBlur || !renderEffectBlurSupported || overlayOpen.value) { // fork: the video stays sharp under the controls (true ||)
                                     // A real backdrop RenderEffect is unavailable on
                                     // older Android versions and intentionally skipped
                                     // when dynamic blur is reduced. Retain the deck's
@@ -3166,7 +3178,7 @@ fun NowPlayingScreen(
                 // under it: the deck's blur samples the video layer itself, so a dim
                 // beneath it never reached the glass and the deck stayed bright.
                 val spotifyCanvasDim = animateFloatAsState(
-                    targetValue = if (spotifyCanvasPresentation && spotifyCanvasControlsOpen) 0.5f else 0f,
+                    targetValue = 0f, // fork: no dim over the video while the controls are up (was 0.5f with them open)
                     animationSpec = tween(SPOTIFY_CANVAS_CONTROLS_ANIMATION_MS),
                     label = "spotifyCanvasDim",
                 )
@@ -3178,6 +3190,7 @@ fun NowPlayingScreen(
                             .background(Color.Black),
                     )
                 }
+                ForkPausedCover(visible = spotifyCanvasPresentation && !forkClipPlays && !lyricsOpen && !queueOpen, artUrl = remoteArt) // fork: paused, the cover comes back over the full-screen clip
 
                 Column(
                     modifier = Modifier
@@ -3978,7 +3991,8 @@ fun NowPlayingScreen(
                                                 drawCropped(frame.image)
                                             }
                                         }
-                                    },
+                                    }
+                                    .forkCoverFade(art.request, art.loaded, autoMixFrames != null).forkBassGlowAnchor(art.request), // fork: Cover fade (ForkCoverFade; stands down while AutoMixCover has frames), the PC's Bass glow (ForkBassGlow); bare Modifiers while off
                             )
 
                             // Where the clip plays when it can't have the banner:
@@ -3992,7 +4006,7 @@ fun NowPlayingScreen(
                                         val stillStart = remember(clip.url) { if (standby) null else stillAtMount() }
                                         CanvasArtworkPlayer(
                                             canvas = clip,
-                                            isPlaying = isPlaying,
+                                            isPlaying = if (standby) isPlaying else forkClipPlays, // fork: was isPlaying
                                             // Pause as soon as the panels ask for the collapse.
                                             pausedForTransition = lyricsOpen || queueOpen || queueDragging ||
                                                 collapseStarted || dockMoving || overlayOpen.value ||
@@ -4318,7 +4332,7 @@ fun NowPlayingScreen(
                             // song using the device's Liked playlist, which needs no
                             // account. YouTube downloads keep their account identity.
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (signedIn || song.usesDeviceLikes(signedIn)) {
+                                if ((signedIn || song.usesDeviceLikes(signedIn)) && !song.isNavidromeRadio) { // fork: a station has no like
                                     val liked = likeStatus == LikeStatus.LIKE
                                     CircleGlyph(
                                         icon = if (liked) BitChordIcons.StarFilled else BitChordIcons.Star,
@@ -4692,6 +4706,7 @@ fun NowPlayingScreen(
                             ?.let { it.start..it.end },
                         onScrub = onScrub,
                         onScrubFinished = onScrubFinished,
+                        forkSongId = song.videoId, // fork: the best part's mark is this song's only
                     ) {
                         PlaybackQualityLabel(
                             song = song,

@@ -29,24 +29,8 @@ object SimpMusicLyrics {
     suspend fun lyrics(videoId: String, durationMs: Long): List<LyricLine>? =
         withContext(Dispatchers.IO) {
             if (videoId.isBlank()) return@withContext null
-            val body = lyricsGet(BASE + videoId) ?: return@withContext null
-            val response = runCatching { lyricsJson.decodeFromString<Response>(body) }.getOrNull()
-            if (response == null || !response.success) return@withContext null
-
-            val seconds = (durationMs / 1000).toInt()
-            val track = response.data.orEmpty()
-                .filter { seconds <= 0 || abs((it.duration ?: 0) - seconds) <= DURATION_TOLERANCE_SECONDS }
-                .minByOrNull { abs((it.duration ?: 0) - seconds) }
-                ?: return@withContext null
-
-            // Word timing first; a line-synced answer from here is no better
-            // than LRCLIB's, but it is still better than nothing.
-            track.richSyncLyrics?.takeIf { it.isNotBlank() }
-                ?.let { EnhancedLrc.parse(it) }
-                ?.takeIf { it.isNotEmpty() }
-                ?: track.syncedLyrics?.takeIf { it.isNotBlank() }
-                    ?.let { LrcLib.parseLrc(it) }
-                    ?.takeIf { it.isNotEmpty() }
+            val body = forkLyricsGetAs(BASE + videoId, "SimpMusicLyrics/1.0") ?: return@withContext null // fork: its own User-Agent (lyrics.md §11.1); was lyricsGet
+            ForkSimpMusic.pick(body, durationMs) // fork: the live reply's shape, {type:"success", data:[{durationSeconds, richSyncLyrics, syncedLyrics, plainLyric}]} (was a `success` flag and `duration`, which the reply never has, so every answer was dropped)
         }
 
     @Serializable

@@ -26,6 +26,7 @@ import com.music.bitchord.playback.loopmix.LoopMixSession
 import com.music.bitchord.playback.loopmix.LoopRegion
 import com.music.bitchord.playback.smart.CrossfadeMode
 import com.music.bitchord.playback.smart.LoopMix
+import com.music.bitchord.playback.smart.ForkAutomix // fork
 import com.music.bitchord.playback.smart.FILTER_ECHO_AT
 import com.music.bitchord.playback.smart.FilterTransitionVariant
 import com.music.bitchord.playback.smart.MixWaveform
@@ -270,6 +271,9 @@ class CrossfadeController(
 
     private var phase = Phase.IDLE
 
+    /** Fork: crossfade on Next / Previous, lent what it needs of this class. */
+    internal val forkSkip = ForkCrossfadeSkip({ phase == Phase.IDLE }, { phase == Phase.ARMING }, { handedOff }, { outgoing }, active, ::configuredFadeMs, versionSwapActive, (DEFAULT_SMART_FALLBACK_SECONDS * 1000).toLong(), { fade, to -> forkDropMixPreview(); begin(fade, endMs = 0L, smart = false, targetIndex = to) }, ::bail) // fork: a skip's blend publishes no mix view, so the planned pair's preview goes first
+
     /**
      * The player the session was on when this transition began — the one whose
      * track is being left. Held explicitly rather than re-read through
@@ -289,6 +293,10 @@ class CrossfadeController(
      * traded places.
      */
     private var handedOff = false
+        set(value) { if (value && !field) forkHandedOffAtMs = SystemClock.elapsedRealtime(); field = value } // fork: when, for playback.md rule 7 (forkBoundaryPress)
+
+    /** fork: when [handedOff] last became true; see [forkBoundaryPress]. */
+    private var forkHandedOffAtMs = 0L
 
     /**
      * How many items the queue held when the standby was loaded with a copy of
@@ -389,6 +397,7 @@ class CrossfadeController(
 
     /** The Automix plan the transition in flight was armed from, for the mix popup; null for a standard fade. */
     private var planInFlight: TransitionPlan? = null
+    private val forkLate = ForkLateEntry() // fork: B's late entry (mix-file.md rule 2)
 
     /** The last reason logged for the seek bar's Automix marker showing or not, so it logs on change. */
     private var lastMarkerVerdict = ""
@@ -628,6 +637,7 @@ class CrossfadeController(
     /** The player still coming off a beatmatch stretch after its blend finished, or null. */
     private var easing: ExoPlayer? = null
     private var easeRate = 1.0
+    private var forkEaseBase = 1f // fork: what an ease ends on, the listener's speed times the song's playlist speed (ForkSongSpeedRide)
     private var easeStep = 0.0
     private var easeStepMs = 0L
     private var easeNextAtMs = 0L
@@ -753,10 +763,12 @@ class CrossfadeController(
             // The listener moving the playhead is something no half-finished
             // crossfade should survive. Nothing this class does registers here
             // any more: the handoff is a role swap, not a seek.
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) forkSkip.drop() // fork
             if (reason == Player.DISCONTINUITY_REASON_SEEK) bail()
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            forkSkip.dropOn(reason) // fork
             // Something replaced the queue out from under the fade — a new
             // album, a new search result — or the user seeked, so the tail
             // still playing is a leftover of a session that no longer exists.
@@ -908,8 +920,64 @@ class CrossfadeController(
      * player this class has finished with.
      */
     fun onSkipRequested() {
+        forkSkip.drop() // fork
         cancelAutoMixVisual()
         if (phase != Phase.IDLE) bail()
+    }
+
+    /**
+     * Fork: playback.md "The queue during a mix" rule 7 ([com.music.bitchord.playback.smart.automixv2.ForkMixQueueRules.atBoundary]). A Next or Previous
+     * that reaches the session just after the handoff (within [com.music.bitchord.playback.smart.automixv2.ForkMixQueueRules.PHONE_BOUNDARY_MS];
+     * upstream's `StableSessionPlayer` now hands it to the new deck) was pressed while the old song was still shown:
+     * Next ends the mix and the new song goes on where it is, Previous ends it and plays the new song from its start.
+     * Neither presses again (a Next there had skipped the new song too). True when the press was carried out here.
+     */
+    fun forkBoundaryPress(next: Boolean): Boolean {
+        // A skip's own blend is the listener's Next already: a second press there is a second skip. A bail (the
+        // first boundary press's own) is no mix a second press could mean (ForkMixQueueRules.phoneMixRunning).
+        val running = com.music.bitchord.playback.smart.automixv2.ForkMixQueueRules.phoneMixRunning(phase == Phase.IDLE, phase == Phase.SLEEP_FADE, forkSkip.isSkipBlend(), phase == Phase.BAILING)
+        val since = SystemClock.elapsedRealtime() - forkHandedOffAtMs
+        val action = com.music.bitchord.playback.smart.automixv2.ForkMixQueueRules.atBoundary(next, running, handedOff, com.music.bitchord.playback.smart.automixv2.ForkMixQueueRules.phoneNamed(since))
+        if (action == com.music.bitchord.playback.smart.automixv2.ForkMixQueueRules.Boundary.ORDINARY) return false
+        val newSong = incoming ?: return false
+        Log.d(TAG, "${if (next) "Next" else "Previous"} ${since}ms after the handoff: acts on the new song ($action)")
+        onSkipRequested()
+        if (action == com.music.bitchord.playback.smart.automixv2.ForkMixQueueRules.Boundary.RESTART_NEW) newSong.seekTo(0L)
+        return true
+    }
+
+    /** fork: the leaving side of a mix the listener paused ramps away instead of following the pause; see [forkListenerPause]. */
+    private var forkPauseBail = false
+
+    /**
+     * Fork: the listener's play/pause during a mix (playback.md "The queue during a mix" rule 5, the extension's
+     * e9697cc7). From the hand-over to the take-over a press means "pause" whatever the session player shows: the
+     * mix is called off at once and not marked, the leaving player ramps away over [BAIL_MS] rather than freezing
+     * with the pause (a paused blend used to hold both players and carry on at play), and the session player is
+     * left paused at the song and spot the mix had reached, the outgoing song's before the handoff, the incoming
+     * one's after it ([ForkMixPause.keep]); a loop mix settles there as for any of its bails. Called by the
+     * session's own pause and play before they act, [play] for a play with the session [playerPlaying] or not; true
+     * when the press paused a running mix ([ForkMixPause.pressPauses]: a play then is a pause, never released into
+     * play). An armed mix not yet heard bails as a pause always did; a sleep fade is the timer's, not a mix.
+     */
+    fun forkListenerPause(play: Boolean = false, playerPlaying: Boolean = true): Boolean {
+        val running = phase != Phase.IDLE && phase != Phase.SLEEP_FADE
+        if (!com.music.bitchord.playback.smart.automixv2.ForkMixPause.pressPauses(running, play, playerPlaying)) return false
+        val heard = phase == Phase.FADING || phase == Phase.BAILING || phase == Phase.LOOP_RUNNING
+        val keep = com.music.bitchord.playback.smart.automixv2.ForkMixPause.keep(heard, handedOff)
+        val session = if (handedOff) incoming else outgoing
+        Log.d(TAG, "paused by the listener during $phase: keeps $keep")
+        when {
+            phase == Phase.LOOP_ARMING || phase == Phase.LOOP_RUNNING -> loopBail("paused by the listener", settle = true)
+            phase == Phase.BAILING -> forkPauseBail = true
+            else -> {
+                forkPauseBail = keep != com.music.bitchord.playback.smart.automixv2.ForkMixPause.Keep.AS_IS
+                bail()
+            }
+        }
+        // (a hold at the end of the outgoing track is the spot the mix reached; [finish] has released it)
+        session?.playWhenReady = false
+        return true
     }
 
     // ---- Ticker -------------------------------------------------------------
@@ -922,11 +990,11 @@ class CrossfadeController(
         // pause button all get the same treatment for free. Which player follows
         // which flips at the handoff, halfway through the blend: before it the
         // incoming track shadows the session, after it the outgoing tail does.
-        if (phase == Phase.FADING || phase == Phase.BAILING) {
+        if ((phase == Phase.FADING || phase == Phase.BAILING) && !forkPauseBail) { // fork: !forkPauseBail, see forkListenerPause
             if (handedOff) {
                 outgoing?.playWhenReady = incoming?.playWhenReady ?: true
             } else {
-                outgoing?.playWhenReady?.let { incoming?.playWhenReady = it }
+                outgoing?.playWhenReady?.let { incoming?.playWhenReady = it && !forkLate.holding } // fork: && !holding (ForkLateEntry)
             }
         }
 
@@ -942,6 +1010,7 @@ class CrossfadeController(
         expireMixPreview()
 
         if (easing != null && phase == Phase.IDLE) driveEase()
+        if (easing == null && phase == Phase.IDLE) ForkSongSpeedRide.hold(active()) // fork: a song's playlist speed between mixes (ForkSongSpeedRide)
 
         when (phase) {
             Phase.IDLE -> considerAutoTransition()
@@ -1070,6 +1139,7 @@ class CrossfadeController(
         // previous pair is stale — the last track of a queue should not still be
         // claiming both songs are measured.
         if (!player.hasNextMediaItem()) {
+            player.currentMediaItem?.let { com.music.bitchord.playback.smart.ForkAnalysisFocus.set(it.mediaId, null) } // fork: the last song alone is wanted now (ForkAnalysisFocus)
             AppSettings.smartTransitionWindow.value = null
             return
         }
@@ -1112,7 +1182,7 @@ class CrossfadeController(
         if (configuredFadeMs() <= 0L) return
         // Repeat-all over a one-item queue resolves "next" to the current item:
         // blending it would be the same recording played against itself.
-        if (isSelfTransition(player.currentMediaItemIndex, player.nextMediaItemIndex)) return
+        if (isSelfTransition(player.currentMediaItemIndex, player.nextMediaItemIndex) || player.forkNextIsSelf()) return // fork: + the same song twice in a row (playback.md rule 6, ForkMixQueueRules)
         val fade = fadeFor(duration)
         if (fade <= 0L) return
 
@@ -1155,14 +1225,15 @@ class CrossfadeController(
         val player = active()
         val currentItem = player.currentMediaItem ?: return
         val nextIndex = player.nextMediaItemIndex
+        com.music.bitchord.playback.smart.ForkAnalysisFocus.set(currentItem.mediaId, if (nextIndex == C.INDEX_UNSET) null else player.getMediaItemAt(nextIndex).mediaId) // fork: also at the end of the queue and on video rows, which return before requestAnalysisAround
         if (nextIndex == C.INDEX_UNSET) return
         // One-item repeat-all: "next" is the song already playing, never a pair.
-        if (isSelfTransition(player.currentMediaItemIndex, nextIndex)) return
+        if (isSelfTransition(player.currentMediaItemIndex, nextIndex) || player.forkNextIsSelf()) { AppSettings.smartTransitionWindow.value = null; return } // fork: + the same song twice in a row, and no marker for a mix that won't come (playback.md rule 6, ForkMixQueueRules)
         val nextItem = player.getMediaItemAt(nextIndex)
         // Even a manual catalogue match is still video-origin. AutoMix's
         // analysis and cueing are deliberately never applied to either side
         // of a transition involving a video row.
-        if (currentItem.isVideoOrigin || nextItem.isVideoOrigin) {
+        if ((currentItem.isVideoOrigin || nextItem.isVideoOrigin) && !ForkV2VideoMix.on()) { // fork: Automix v2 mixes music videos (ForkV2VideoMix)
             AppSettings.smartTransitionWindow.value = null
             AppSettings.smartMixInProgress.value = false
             return
@@ -1201,6 +1272,9 @@ class CrossfadeController(
             fadeSeconds = fallbackSeconds,
             mode = CrossfadeMode.SMART,
             advanced = advanced,
+            forkStyle = com.music.bitchord.fork.ForkSettings.automixStyle.value, // fork: Automix style (BitChord or Automix v2, ForkV2Automix)
+            phraseBars = com.music.bitchord.fork.ForkSettings.automixPhraseBars.value, // fork: Automix phrase length, the PC's (Desktop Revived d150d26f)
+            mixWindow = com.music.bitchord.fork.ForkSettings.automixPhraseBars.value != 0, // fork: a fixed length kept to the last/first 30 s, as the PC's (16 slow bars run near a minute); Auto plans unchanged
         )
         // One line per distinct verdict rather than one per 250ms tick, so the
         // log says what the planner decided for this pair without burying it.
@@ -1221,7 +1295,7 @@ class CrossfadeController(
 
         lastSmartPlan = plan
         lastSmartPlanStartMs = (plan.transitionStart * 1000).roundToLong()
-        publishMixPreview(currentItem, nextItem, duration, nextDuration, currentAnalysis, nextAnalysis, analysisState, plan, advanced)
+        publishMixPreview(currentItem, nextItem, duration, nextDuration, ForkAutomix.outgoing(currentAnalysis), ForkAutomix.incoming(nextAnalysis), analysisState, plan, advanced) // fork: the sides the plan and the blend's own view use (ForkAutomix), so the incoming deck's tempo doesn't change as the blend starts
 
         // The loop mix first: a pair it can do never reaches the blend below.
         val loop = loopPlanFor(
@@ -1335,6 +1409,7 @@ class CrossfadeController(
         // starts that much earlier, from arming.
         val beatMs = (plan.beatSeconds * 1000).roundToLong()
         val rampMs = if (beatMs > 0L) rampStepsFor(plan.outgoingPlaybackRate) * beatMs else 0L
+        plan.forkV2?.let { ForkV2Ride.primeAhead(it, (player.currentPosition + filters.incomingLeadMs()) / 1000.0, filters) } // fork: an echo out starts keeping its beat before arming, for a sink seconds ahead
         if (remaining > ARM_LEAD_MS + rampMs) return
 
         begin(
@@ -1378,9 +1453,10 @@ class CrossfadeController(
     private fun requestAnalysisAround(player: ExoPlayer, duration: Long) {
         val currentItem = player.currentMediaItem ?: return
         val nextIndex = player.nextMediaItemIndex
+        com.music.bitchord.playback.smart.ForkAnalysisFocus.set(currentItem.mediaId, if (nextIndex == C.INDEX_UNSET) null else player.getMediaItemAt(nextIndex).mediaId) // fork: queued passes for songs moved past are skipped (ForkAnalysisFocus)
         if (nextIndex == C.INDEX_UNSET) return
         val nextItem = player.getMediaItemAt(nextIndex)
-        if (currentItem.isVideoOrigin || nextItem.isVideoOrigin) return
+        if ((currentItem.isVideoOrigin || nextItem.isVideoOrigin) && !ForkV2VideoMix.on()) return // fork: + analysed for Automix v2 (ForkV2VideoMix)
         requestAnalysis(currentItem, duration)
         requestAnalysis(nextItem, nextItemDurationMs(nextIndex, nextItem))
     }
@@ -1508,12 +1584,13 @@ class CrossfadeController(
         outgoingRate: Double = 1.0,
         beatMs: Long = 0L,
         renderStyle: Render = Render(),
+        targetIndex: Int = C.INDEX_UNSET, // fork: crossfadeSkip
         plan: TransitionPlan? = null,
     ): Boolean {
         val out = active()
         val into = standby()
         if (out === into) return false
-        val nextIndex = out.nextMediaItemIndex
+        val nextIndex = if (targetIndex != C.INDEX_UNSET) targetIndex else out.nextMediaItemIndex // fork
         if (nextIndex == C.INDEX_UNSET) return false
         // The last blend's stretch, if it is somehow still easing off: this
         // player is about to be the outgoing side of a new one.
@@ -1525,13 +1602,13 @@ class CrossfadeController(
         incomingCueTimeMs = cueTimeMs.coerceAtLeast(0L)
         incomingPlaybackRate = playbackRate
         outgoingPlaybackRate = outgoingRate
-        rampSteps = if (beatMs > 0L) rampStepsFor(outgoingRate) else 0
+        rampSteps = if (beatMs > 0L) rampStepsFor(outgoingRate / ForkSongSpeedRide.rampFrom(out)) else 0 // fork: / rampFrom (a song at its playlist speed is there already)
         rampStepMs = beatMs
         rampStartMs = endMs - fade - rampSteps * beatMs
         rampStep = 0
         render = renderStyle
         planInFlight = plan
-        armDeadline = SystemClock.elapsedRealtime() + ARM_TIMEOUT_MS + rampSteps * beatMs
+        armDeadline = SystemClock.elapsedRealtime() + forkSkip.armTimeoutMs(targetIndex, ARM_TIMEOUT_MS) + rampSteps * beatMs // fork: was ARM_TIMEOUT_MS
         handedOff = false
         outgoing = out
         incoming = into
@@ -1721,6 +1798,7 @@ class CrossfadeController(
         // a prepared decoder open against a stopped player is worse than arming
         // again when playback resumes.
         if (!out.playWhenReady) return bail()
+        if (forkSkip.failed(into)) return bail() // fork
 
         val expired = SystemClock.elapsedRealtime() > armDeadline
         val ready = into.playbackState == Player.STATE_READY
@@ -1741,6 +1819,7 @@ class CrossfadeController(
         } else {
             0f
         }
+        planInFlight?.forkV2?.let { ForkV2Ride.prime(it, (out.currentPosition + tracks.outgoingLeadMs()) / 1000.0, tracks) } // fork: an echo out keeps the beat before its catch (before the ride, which may catch)
         rideFilters(0f, outgoingAt.takeIf { it > 0f }?.coerceAtMost(1f))
         if (rampSteps > 0) rampOutgoing(out)
 
@@ -1767,7 +1846,8 @@ class CrossfadeController(
         val into = incoming ?: return bail()
 
         into.volume = 0f
-        into.playWhenReady = true
+        into.playWhenReady = forkLate.begin(planInFlight, out.currentPosition.toDouble()) // fork: was true; B's late entry holds it (ForkLateEntry)
+        forkLateHold() // fork: and keeps its sink silent until then
         fadeStartedAt = SystemClock.elapsedRealtime()
         nudgeUntil = 0L
         lockCount = 0
@@ -1781,8 +1861,9 @@ class CrossfadeController(
             rampStep = rampSteps
             out.setPlaybackSpeed((AppSettings.playbackSpeed.value * outgoingPlaybackRate).toFloat())
         }
-        outgoingAnalysis = out.currentMediaItem?.let(analysisFor) ?: TrackAnalysis()
-        incomingAnalysis = into.currentMediaItem?.let(analysisFor) ?: TrackAnalysis()
+        // fork: the same sides the plan was made from (ForkAutomix), so phase lock and easing use its tempos
+        outgoingAnalysis = ForkAutomix.outgoing(out.currentMediaItem?.let(analysisFor) ?: TrackAnalysis())
+        incomingAnalysis = ForkAutomix.incoming(into.currentMediaItem?.let(analysisFor) ?: TrackAnalysis())
 
         Log.d(TAG, "blend start at cue=${into.currentPosition}ms out=${out.currentPosition}ms")
 
@@ -1814,11 +1895,13 @@ class CrossfadeController(
         visualEndSeconds: Double? = null,
     ) {
         if (handedOff) return
+        if (forkLate.release()) forkLateStarted(into) // fork: a hand-over before B's late entry (A ran out, a skip) starts B now
         // AutoPlay may have appended to the queue since the standby was loaded
         // with a copy of it — during arming or the first half of the blend,
         // both of which the outgoing player owned — and those tracks would
         // otherwise be lost at the swap.
         reconcileQueue(out, into)
+        if (!forkSkip.mirrorQueue(out, into)) return bail() // fork: edits made while a skip armed (ForkCrossfadeSkip.mirrorQueue)
 
         Log.d(TAG, "handoff at in=${into.currentPosition}ms out=${out.currentPosition}ms")
 
@@ -1898,6 +1981,40 @@ class CrossfadeController(
         Log.d(TAG, "reconciled ${appended.size} appended item(s) onto the incoming player")
     }
 
+    /**
+     * Fork: B's player starts after its late entry's hold ([ForkLateEntry]); the phase lock waits for its clock to
+     * settle off the start, as it does at [startFade], and drops what it sampled while B was still.
+     */
+    private fun forkLateStarted(into: ExoPlayer) {
+        into.playWhenReady = true
+        forkLateShelf?.lateOpen() // its sink rises to the curve over 10 ms (ForkMixShelf.lateOpen)
+        lockQuietUntil = SystemClock.elapsedRealtime() + LOCK_START_MS
+        lockCount = 0
+    }
+
+    /**
+     * Fork: the incoming sink's shelf while B's late entry holds it (mix-file.md rule 2: B's gain is 0 until the delay
+     * ends, a player started early included), shut by [forkLateHold] and opened by [forkLateStarted]; the shelf stays
+     * with B's player through the handoff.
+     */
+    private var forkLateShelf: ForkMixShelf? = null
+
+    /**
+     * Fork: where a skip during B's late entry's wait puts B (mix-file.md rule 2): its mix-in, in ms; null with no wait
+     * under way or a mix-in at 0:00 (the plain skip's start). Read before [onSkipRequested] calls the mix off.
+     */
+    fun forkLateSkipMs(): Long? = if (forkLate.holding && !handedOff) incomingCueTimeMs.takeIf { it > 0L } else null
+
+    private fun forkLateHold() {
+        forkLateShelf?.lateOff()
+        forkLateShelf = null
+        if (!forkLate.holding) return
+        filters.forkEcho(handedOff) { s ->
+            s.lateHold()
+            forkLateShelf = s
+        }
+    }
+
     private fun effectiveFadeSpan(player: ExoPlayer): Long {
         val remainingIncoming = player.duration
             .takeIf { it != C.TIME_UNSET && it > 0L }
@@ -1933,7 +2050,8 @@ class CrossfadeController(
         // landing as an abrupt cut, which is precisely the failure a cued
         // transition is supposed to avoid.
         val span = effectiveFadeSpan(player)
-        val elapsed = (inClock.read(player) - incomingCueTimeMs).coerceAtLeast(0.0).toFloat()
+        val elapsed = forkLate.elapsed((inClock.read(player) - incomingCueTimeMs).coerceAtLeast(0.0), outClock.read(out), mediaRatio).toFloat() // fork: while B's late entry holds it, the blend runs on A's clock (ForkLateEntry)
+        if (forkLate.takeStart()) forkLateStarted(player) // fork: B's late entry starts
         // Advanced: [fadeMs] is outgoing time, and a stretched incoming track
         // covers `rate` times as much of its own timeline in it — unscaled, a
         // 4% stretch finished the blend 4% early and left the incoming drop
@@ -1949,7 +2067,7 @@ class CrossfadeController(
         // raw, the faders and the AutoMix artwork reveal advanced in quarter-second lurches.
         val outRemaining = out.duration.takeIf { it != C.TIME_UNSET && it > 0L }
             ?.minus(outClock.read(out).toLong())
-        val endDrivenProgress = outRemaining?.let {
+        val endDrivenProgress = if (planInFlight?.forkV2 != null) 0f /* fork: a v2 window may run past A's end, A playing out inside it on B's clock (ForkV2Planner.lastBar); A's end pulled it ~7 s early (club pair 17) */ else outRemaining?.let {
             ((span - it).toFloat() / span).coerceIn(0f, 1f)
         } ?: 0f
         val progress = maxOf(incomingProgress, endDrivenProgress)
@@ -1971,8 +2089,9 @@ class CrossfadeController(
         val fall = mixFall(progress)
         player.volume = rise
         out.volume = if (ranOn(out)) 0f else fall
+        ForkV2Ride.volumes(planInFlight?.forkV2, player, out, ranOn(out)) // fork: an editor mix's effects fade in the sinks (ForkV2Ride)
         onBlendHeadroom(
-            headroomFor(mixRise(outgoingAt), outgoingLevel(elapsed / wallSpan + tracks.outgoingLeadMs() / span.toFloat(), wallSpan)),
+            headroomFor(forkLate.heardRise(mixRise(outgoingAt), elapsed + tracks.outgoingLeadMs() * mediaRatio) /* fork: B as heard: 0 while its late entry holds it, then its 10 ms rise (ForkLateEntry) */, outgoingLevel(elapsed / wallSpan + tracks.outgoingLeadMs() / span.toFloat(), wallSpan)),
         )
         if (render.phaseLock) holdPhase(out, player, progress)
 
@@ -1982,12 +2101,12 @@ class CrossfadeController(
         // song fading in — a second time on the player that is leaving.
         val visualEnd = wallSpan / 1000.0
         val visualTime = progress * wallSpan / 1000.0
-        if (!handedOff && (progress >= render.handoffAt || (outRemaining != null && outRemaining <= HANDOFF_GUARD_MS))) {
+        if (!handedOff && (forkSkip.isSkipBlend() /* fork: see ForkCrossfadeSkip.isSkipBlend */ || (progress >= render.handoffAt && !forkLate.holding) /* fork: && !holding */ || (outRemaining != null && outRemaining <= HANDOFF_GUARD_MS))) {
             handOff(out, player, visualTime, visualEnd)
         }
         AutoMixVisualFeed.advance(visualGeneration, visualTime, visualEnd)
         if (progress >= 1f) AutoMixVisualFeed.complete(visualGeneration)
-        publishBlend(out, player)
+        if (ForkV2Ride.windowOver(planInFlight?.forkV2, progress)) clearMixView() else publishBlend(out, player) // fork: an Automix v2 mix is over at its window's end, its effect tails unshown (editor.md §6; ForkV2Ride.windowOver)
         if (AppSettings.smartMixView.value != null) AppSettings.smartMixProgress.value = progress
         rideFilters(incomingAt, outgoingAt)
 
@@ -2001,14 +2120,15 @@ class CrossfadeController(
         val settingSwitchedOff = if (smartFadeActive) {
             !AppSettings.smartFadeEnabled.value
         } else {
-            configuredFadeMs() <= 0L
+            configuredFadeMs() <= 0L && !forkSkip.fadeOn() // fork: && !forkSkip.fadeOn()
         }
         // An echo out rings past the end of the blend, carried by the outgoing
         // player's own silenced audio, so that player is kept until its tail
         // has been heard out.
         val tailDone = !render.echo || elapsed / wallSpan >= render.echoAt + render.echoTailMs / wallSpan
-        val done = (progress >= 1f && tailDone) || settingSwitchedOff
+        val done = (progress >= 1f && tailDone && ForkV2Ride.tailDone(planInFlight?.forkV2, tracks, elapsed - wallSpan)) || settingSwitchedOff // fork: && an editor mix's effect tails (ForkV2Ride)
         if (done) {
+            planInFlight?.forkV2?.let { ForkV2Ride.ended(it, progress) } // fork: its move counts at the blend's real end (ForkV2Moves)
             // A blend cut short before its midpoint still ends on the incoming
             // track — it is the one playing on, and what [finish] keeps.
             handOff(out, player)
@@ -2304,6 +2424,7 @@ class CrossfadeController(
             artworkUrl = item.mediaMetadata.artworkUri?.toString(),
             bpm = if (analysis.isUsable) analysis.bpm else 0.0,
             key = if (analysis.isUsable) analysis.key else "",
+            keyConfidence = analysis.keyConfidence, // fork: editor.md §14 rule 19
             durationMs = durationMs.takeIf { it > 0L } ?: (analysis.duration * 1000).roundToLong(),
             waveStart = from,
             waveEnd = to,
@@ -2332,6 +2453,13 @@ class CrossfadeController(
             ),
             ids,
         )
+    }
+
+    /** fork: lets the preview go when a crossfade-on-skip blend starts ([forkSkip]); it would keep showing the planned pair, not the skip's target. */
+    private fun forkDropMixPreview() {
+        AppSettings.smartMixPreview.value = null
+        mixPreviewIds = null
+        mixPreviewKey = ""
     }
 
     /**
@@ -2389,6 +2517,7 @@ class CrossfadeController(
             artworkUrl = item.mediaMetadata.artworkUri?.toString(),
             bpm = analysis.bpm,
             key = analysis.key,
+            keyConfidence = analysis.keyConfidence, // fork: editor.md §14 rule 19
             durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0L }
                 ?: (analysis.duration * 1000).roundToLong(),
             waveStart = from,
@@ -2537,6 +2666,8 @@ class CrossfadeController(
     /** The pair (and analyses) the cached loop plan belongs to, and that plan; null when none is possible. */
     private var loopPlanKey: String? = null
     private var loopPlanned: LoopMix.Plan? = null
+    private var forkLoopPlannedWhy: String? = null // fork: the cached plan's verdict, noted again on reuse (ForkMixPicks)
+    private val forkLoopReplay = ForkLoopReplay() // fork: the song playing again plans its loop mix again
 
     /** Why the pair gets no loop mix, for the log and the stats line; null when it does. */
     private var loopRefusal: String? = null
@@ -2552,27 +2683,25 @@ class CrossfadeController(
     private val lyricSpans = java.util.concurrent.ConcurrentHashMap<String, LyricSpans>()
     private val lyricsAsked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
+    private val forkLyrics = ForkLyricsWait(lyricSpans, LyricSpans(null)) // fork: lyrics late past 8 s don't hold the loop mix back
+
     /** Asks for [item]'s synced lyrics once; a loop they vouch for needs no vocal mask. */
     private fun askLyrics(item: MediaItem, durationMs: Long) {
         val id = item.mediaId
         if (!lyricsAsked.add(id)) return
+        forkLyrics.asked(id) // fork
         scope.launch(Dispatchers.IO) {
-            val lines = runCatching { syncedLines(item, durationMs) }.getOrNull()
-            // Only line-synced lyrics say where a voice is; plain text says nothing about time.
-            val spans = lines?.takeIf { found -> found.count { it.timeMs > 0 } >= 4 }?.let { found ->
-                LoopMix.sungSpans(
-                    found.map { line ->
-                        val end = line.sungUntilMs ?: line.words.lastOrNull()?.endMs
-                        LoopMix.Line(line.timeMs, end, blank = line.isGap || line.text.isBlank())
-                    },
-                )
-            }
+            val lines = if (item.isVideoOrigin && ForkV2VideoMix.on()) null /* fork: a music video's vocal mask, not the song's lyric times (ForkV2VideoMix) */ else runCatching { syncedLines(item, durationMs) }.getOrNull()
+            com.music.bitchord.playback.smart.automixv2.ForkV2SungLyrics.remember(id, lines) // fork: Automix v2's sung spans (versions.md "Where a song is sung")
+            val spans = com.music.bitchord.playback.smart.ForkLoopLyrics.spans(lines, item.mediaMetadata.title?.toString().orEmpty(), item.mediaMetadata.artist?.toString().orEmpty()) // fork: the baseline's loop spans (ForkLoopLyrics), was upstream's LoopMix.sungSpans
             lyricSpans[id] = LyricSpans(spans)
         }
     }
 
     /** Why [current] -> [next] can't be a loop mix right now, or null when it can. */
     private fun loopRefusalFor(player: ExoPlayer, current: MediaItem, next: MediaItem, state: SmartAnalysis): String? = when {
+        com.music.bitchord.playback.smart.automixv2.ForkV2LoopGate.fixedLengthRefuses(com.music.bitchord.fork.ForkSettings.automixPhraseBars.value) -> com.music.bitchord.playback.smart.automixv2.ForkV2LoopGate.fixedLengthReason(com.music.bitchord.fork.ForkSettings.automixPhraseBars.value) // fork: the planner's blend under BitChord's style, as on the PC (ForkDesktopLoopMix); Automix v2 lets the loop win as the extension does (ForkV2LoopGate); before the pick check so the overview keeps Loop greyed with a true reason
+        com.music.bitchord.playback.smart.ForkMixPicks.loopRefusal(current.mediaId, next.mediaId) != null -> com.music.bitchord.playback.smart.ForkMixPicks.PICKED_REASON // fork: a style or length picked for the pair (ForkMixPicks)
         !LoopMixRenderer.available -> "no renderer"
         AppSettings.playbackSpeed.value != 1f -> "playback speed is not 1x"
         player.skipSilenceEnabled -> "skip silence is on"
@@ -2611,21 +2740,22 @@ class CrossfadeController(
         }
         askLyrics(current, durationMs)
         askLyrics(next, nextDurationMs)
-        val outLyrics = lyricSpans[current.mediaId]
-        val inLyrics = lyricSpans[next.mediaId]
+        val outLyrics = forkLyrics.spansFor(current.mediaId) // fork: was lyricSpans[current.mediaId]
+        val inLyrics = forkLyrics.spansFor(next.mediaId) // fork: was lyricSpans[next.mediaId]
         if (outLyrics == null || inLyrics == null) {
             noteLoopVerdict(pair, null, "waiting on lyrics")
             return null
         }
-        val key = "$pair|${System.identityHashCode(currentAnalysis)}|${System.identityHashCode(nextAnalysis)}"
+        val key = "$pair|${System.identityHashCode(currentAnalysis)}|${System.identityHashCode(nextAnalysis)}" + forkLyrics.keyPart(outLyrics, inLyrics) // fork: + keyPart, plans again once late lyrics arrive
         val cached = loopPlanned
         // Kept while its loop is still far enough ahead to set up; a seek past
         // that plans again from the new playhead.
-        if (key == loopPlanKey && (cached == null || cached.out.loopStart * 1000 - player.currentPosition >= LOOP_MIN_LEAD_MS)) {
+        if (key == loopPlanKey && forkLoopReplay.keeps(player.currentPosition) /* fork: ForkLoopReplay */ && (cached == null || cached.out.loopStart * 1000 - player.currentPosition >= LOOP_MIN_LEAD_MS)) {
+            noteLoopVerdict(pair, cached, forkLoopPlannedWhy) // fork: a refusal noted meanwhile (a fixed length, a pick) gives way to the plan again
             return cached
         }
         val why = StringBuilder()
-        val plan = LoopMix.plan(
+        val plan = com.music.bitchord.playback.smart.automixv2.ForkV2Loop.plan( // fork: Automix v2 decides loop or blend (ForkV2Loop; BitChord's style: LoopMix.plan as was)
             out = currentAnalysis,
             outDuration = durationMs / 1000.0,
             inn = nextAnalysis,
@@ -2633,16 +2763,21 @@ class CrossfadeController(
             earliestOutSec = player.currentPosition / 1000.0 + LOOP_SETUP_SECONDS,
             sungOut = outLyrics.spans,
             sungIn = inLyrics.spans,
+            outVideo = current.isVideoOrigin, // fork: a music video loops on its own downbeats (ForkV2VideoMix)
+            inVideo = next.isVideoOrigin, // fork
             why = why,
         )
         loopPlanKey = key
+        forkLoopReplay.planned(player.currentPosition) // fork
         loopPlanned = plan
         val lyricsNote = "lyrics ${if (outLyrics.spans != null) "out" else "-"}/${if (inLyrics.spans != null) "in" else "-"}"
-        noteLoopVerdict(pair, plan, if (plan == null) "$why; $lyricsNote" else null)
+        forkLoopPlannedWhy = if (plan == null) "$why; $lyricsNote" else null // fork
+        noteLoopVerdict(pair, plan, forkLoopPlannedWhy) // fork: was the same expression inline
         return plan
     }
 
     private fun noteLoopVerdict(pair: String, plan: LoopMix.Plan?, refusal: String?) {
+        com.music.bitchord.playback.smart.ForkMixPicks.noteLoop(pair, plan?.out?.loopStart, refusal, plan) // fork: the Automix overview's picks read it
         loopRefusal = refusal
         val verdict = "$pair: " + (plan?.let { "loop mix at ${"%.2f".format(Locale.ROOT, it.out.loopStart)}s · ${describeLoop(it)}" } ?: "no loop mix ($refusal)")
         if (verdict == lastLoopVerdict) return
@@ -2931,6 +3066,7 @@ class CrossfadeController(
 
     /** The mix played out: the incoming player is the song, the outgoing one is retired. */
     private fun finishLoop() {
+        com.music.bitchord.playback.smart.automixv2.ForkV2Moves.heardLoop() // fork: the loop mix played out (versions.md "No effect three times in a row")
         val session = loopSession
         Log.d(
             TAG,
@@ -2991,6 +3127,7 @@ class CrossfadeController(
         Log.d(TAG, "loop mix falls back to a blend: $reason")
         loopPlanned = null
         loopRefusal = reason
+        forkLoopPlannedWhy = reason // fork: the reused (null) plan is noted with this, not as a plan-less null
         loopBail(reason, settle = false)
     }
 
@@ -3101,7 +3238,9 @@ class CrossfadeController(
         clearMixView()
         if (!handedOff && phase != Phase.FADING) {
             // Nothing was ever audible; no ramp to run.
+            val forkCarry = forkSkip.take() // fork
             finish()
+            forkCarry() // fork
             return
         }
         // Glided open rather than snapped: both tracks are audible here, and
@@ -3109,6 +3248,7 @@ class CrossfadeController(
         // lifted out. Dropping a 24 dB/octave filter in one buffer is the click
         // this ramp exists to avoid.
         filters.open()
+        filters.forkEcho(true) { it.fxRest() } // fork: the kept (session) side's in-sink fader up, sends and noise off, loop stopped now, as its volume is (ForkV2Ride)
         // Whichever track is *not* the session's is the one ramped away: the
         // outgoing tail after the handoff, the incoming track before it.
         if (handedOff) incoming?.volume = 1f else outgoing?.volume = 1f
@@ -3143,7 +3283,7 @@ class CrossfadeController(
         // The echo's dry gain is what silenced the outgoing track, and parking
         // it restores full level: silence the player first so the audio its
         // sink writes before the stop below can never be heard.
-        if (handedOff && render.echo) outgoing?.volume = 0f
+        if (handedOff && (render.echo || ForkV2Ride.echoed(planInFlight?.forkV2))) outgoing?.volume = 0f // fork: was render.echo; Automix v2's echo out too
         filters.open()
         filters.parkEchoes()
         onBlendHeadroom(1f)
@@ -3159,7 +3299,7 @@ class CrossfadeController(
                 // walked back a beat at a time over a few bars rather than in
                 // one jump — the tempo lurch a DJ never lets anyone hear. An
                 // unstretched track goes straight to the listener's speed.
-                beginEase(it, incomingPlaybackRate, incomingAnalysis)
+                beginEase(it, com.music.bitchord.playback.smart.automixv2.ForkV2Automix.incomingRateAtEnd(planInFlight, incomingPlaybackRate), incomingAnalysis) // fork: an Automix v2 glide ends at x1.0 (was incomingPlaybackRate)
             }
             outgoing?.let(::retire)
         } else {
@@ -3178,9 +3318,15 @@ class CrossfadeController(
         outgoing = null
         incoming = null
         handedOff = false
+        forkPauseBail = false // fork
+        forkSkip.drop(ended = true) // fork
         outgoingItemIndex = C.INDEX_UNSET
         queuedItemCount = 0
         incomingCueTimeMs = 0L
+        forkLate.reset() // fork
+        ForkV2Ride.reset() // fork: no blend's marks carry into the next, a latched replay included
+        forkLateShelf?.lateOff() // fork
+        forkLateShelf = null // fork
         incomingPlaybackRate = 1.0
         outgoingPlaybackRate = 1.0
         rampSteps = 0
@@ -3192,6 +3338,7 @@ class CrossfadeController(
 
     /** Still a next track, still playing, still switched on — by whichever setting armed this one. */
     private fun stillWorthFading(): Boolean {
+        if (forkSkip.isSkipBlend()) return forkSkip.fadeOn() // fork: a skip may be headed backwards, or away from the last item
         val stillOn = if (smartFadeActive) AppSettings.smartFadeEnabled.value else configuredFadeMs() > 0L
         return stillOn && (outgoing ?: active()).hasNextMediaItem()
     }
@@ -3267,6 +3414,9 @@ class CrossfadeController(
                 filters.incomingEcho(delaySeconds, send, dry)
             }
         }
+
+        override fun forkShelves(incoming: Boolean, lowDb: Float, highDb: Float, lowPassHz: Float, highPassHz: Float, bassBand: Boolean) { if (if (incoming) aimIncoming else aimOutgoing) filters.forkShelves(incoming == handedOff, lowDb, highDb, lowPassHz, highPassHz, bassBand) } // fork: by track, as incoming()/outgoing()
+        override fun forkEcho(incoming: Boolean, aim: (ForkMixShelf) -> Unit) { if (if (incoming) aimIncoming else aimOutgoing) filters.forkEcho(incoming == handedOff, aim) } // fork: by track, as forkShelves
     }
 
     /**
@@ -3317,6 +3467,7 @@ class CrossfadeController(
      * locked: a pause parks the filter exactly where it parks the fade.
      */
     private fun rideStyle(progress: Float) {
+        planInFlight?.forkV2?.let { ForkV2Ride.ride(it, progress, tracks, outgoing.takeIf { aimOutgoing }, incoming.takeIf { aimIncoming }); return } // fork: Automix v2 (ForkV2Ride)
         when (render.style) {
             TransitionStyle.DJ_FILTER -> when (render.filterVariant) {
                 FilterTransitionVariant.BASS_HANDOFF -> rideFallbackBassHandoff(progress)
@@ -3379,6 +3530,7 @@ class CrossfadeController(
      * just as a dry signal would.
      */
     private fun outgoingLevel(progress: Float, wallSpan: Float): Float {
+        planInFlight?.forkV2?.let { t -> ForkV2Ride.level(t, progress)?.let { return it } } // fork: Automix v2's echo out (its fader stays up for the repeats)
         if (!render.echo) return mixFall(progress)
         val sinceEcho = (progress - render.echoAt.toFloat()) * wallSpan
         val repeats = if (sinceEcho > 0f) sinceEcho / (render.echoSecondsF * 1000f) else 0f
@@ -3659,6 +3811,7 @@ class CrossfadeController(
      * [headroomFor] keeps two faders at full from summing past full scale.
      */
     private fun mixRise(progress: Float): Float {
+        planInFlight?.forkV2?.let { return ForkV2Ride.rise(it, progress) } // fork: Automix v2 (ForkV2Ride)
         if (!render.advanced) return riseGain(progress)
         val styled = when (render.style) {
             TransitionStyle.DJ_BLEND ->
@@ -3680,6 +3833,7 @@ class CrossfadeController(
      * low-pass is already taking it away.
      */
     private fun mixFall(progress: Float): Float {
+        planInFlight?.forkV2?.let { return ForkV2Ride.fall(it, progress) } // fork: Automix v2 (ForkV2Ride)
         if (!render.advanced) return fallGain(progress)
         // The fader carries the repeats too, so an echo out leaves it up and
         // fades the dry signal in the chain instead — see [rideEchoOut].
@@ -3854,10 +4008,12 @@ class CrossfadeController(
      * Plain speed changes, like [rampOutgoing]'s, not [setPlaybackSpeedClickless]:
      * its gain notch on every beat was the audible part, heard as a pump.
      */
-    private fun beginEase(player: ExoPlayer, rate: Double, analysis: TrackAnalysis) {
+    private fun beginEase(player: ExoPlayer, rate0: Double, analysis: TrackAnalysis) { // fork: rate0
+        forkEaseBase = ForkSongSpeedRide.easeBase(player) // fork: the ease ends on the song's playlist speed (ForkSongSpeedRide)
+        val rate = rate0 * AppSettings.playbackSpeed.value / forkEaseBase // fork
         val stretch = rate - 1.0
         if (abs(stretch) < EASE_DONE) {
-            player.setPlaybackSpeed(AppSettings.playbackSpeed.value)
+            player.setPlaybackSpeed(forkEaseBase) // fork: was AppSettings.playbackSpeed.value
             return
         }
         val beat = when {
@@ -3865,15 +4021,16 @@ class CrossfadeController(
             analysis.bpm > 0.0 -> 60.0 / analysis.bpm
             else -> 0.0
         }
-        val steps = rampStepsFor(rate)
+        val forkGlide = com.music.bitchord.playback.smart.automixv2.ForkV2Automix.easeBack(planInFlight) // fork: an Automix v2 blend eases back 0.25% every 0.25 s
+        val steps = forkGlide?.first ?: rampStepsFor(rate) // fork: forkGlide?.first ?:
         easeStep = stretch / steps
         easeRate = rate
-        easeStepMs = if (beat > 0.0) (beat * 1000).roundToLong() else EASE_FALLBACK_STEP_MS
+        easeStepMs = forkGlide?.let { (it.second * 1000).roundToLong() } ?: if (beat > 0.0) (beat * 1000).roundToLong() else EASE_FALLBACK_STEP_MS // fork: forkGlide?.let … ?:
         easeItemIndex = player.currentMediaItemIndex
         easeNextAtMs = player.currentPosition + easeStepMs
         easing = player
         // Drops any phase-lock nudge still in flight back onto the plain stretch.
-        player.setPlaybackSpeed((AppSettings.playbackSpeed.value * rate).toFloat())
+        player.setPlaybackSpeed((forkEaseBase * rate).toFloat()) // fork: forkEaseBase
     }
 
     /**
@@ -3901,7 +4058,7 @@ class CrossfadeController(
             endEase(clickless = false)
             return
         }
-        player.setPlaybackSpeed((AppSettings.playbackSpeed.value * easeRate).toFloat())
+        player.setPlaybackSpeed((forkEaseBase * easeRate).toFloat()) // fork: forkEaseBase
         easeNextAtMs += easeStepMs
     }
 
@@ -3931,12 +4088,12 @@ class CrossfadeController(
         val player = easing ?: return
         easing = null
         if (clickless) {
-            setPlaybackSpeedClickless(player, AppSettings.playbackSpeed.value)
+            setPlaybackSpeedClickless(player, forkEaseBase) // fork: forkEaseBase
         } else {
             softSpeedJob?.cancel()
             softSpeedJob = null
             player.volume = 1f
-            player.setPlaybackSpeed(AppSettings.playbackSpeed.value)
+            player.setPlaybackSpeed(forkEaseBase) // fork: forkEaseBase
         }
     }
 
@@ -3975,6 +4132,7 @@ class CrossfadeController(
 
     /** See [onBlendHeadroom]. */
     private fun headroomFor(incomingGain: Float, outgoingGain: Float): Float =
+        if (planInFlight?.forkV2 != null) ForkV2Ride.equalPowerHeadroom(incomingGain, outgoingGain) else // fork: Automix v2 keeps the rulebook's equal-power trim (mix-file.md "A while B is held")
         crossfadeHeadroom(incomingGain, outgoingGain)
 
     // There is deliberately no second, equal-gain pair here any more. It existed

@@ -125,6 +125,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // share one keystore master key and a first launch must not have two
         // threads racing to create it. Joined before onCreate returns, so
         // nothing that runs after startup can see any of them half open.
+        com.music.bitchord.fork.ForkSettings.applySavedClipLimit(this) // fork: before the clip cache opens, or it evicts down to the default
         val backgroundInit = thread(name = "startup-init") {
             SourceRegistry.init(this)
             AndroidStreamHooks.initInnerTubeX(this)
@@ -157,6 +158,8 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             CoroutineScope(Dispatchers.IO).launch { Innertube.ensureSessionScope() }
         }
         AppSettings.init(this, authStore)
+        com.music.bitchord.data.navidrome.NavidromeAndroid.init(this) // fork
+        com.music.bitchord.fork.ForkSettings.init(this) // fork
         // The durable scrobble queue: it has to be open before the first listen
         // can be accepted, and delivery starts from the flush below.
         ScrobbleRetry.install(this)
@@ -167,6 +170,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // Restores the addon token, so the first search after a process restart
         // doesn't have to attest the device again.
         com.music.bitchord.data.sources.addon.AddonAuth.init(this)
+        com.music.bitchord.data.sources.addon.ForkAddonUserAgent.init(this) // fork
         // Before anything resolves a track: an addon with `checkValidLossless`
         // is gated on this, and the gate reads "no" until it has looked.
         com.music.bitchord.playback.audio.LosslessOutput.init(this)
@@ -201,6 +205,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // PlaybackService because the Replay page reads it from the UI side and
         // both live in this process — one owner, one directory.
         ListeningStats.init(this)
+        com.music.bitchord.fork.ForkSpotifyPhone.init(this) // fork: Spotify Web API background job; after ListeningStats, which its recent plays fold into
         // After AppSettings, whose switch decides whether half of it runs.
         ArtistFacts.init(this)
         // One cache directory can only be opened once per process, and
@@ -273,6 +278,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // before, so a screen of artwork never queues audio requests.
         Http.transportClient.newBuilder()
             .dispatcher(okhttp3.Dispatcher())
+            .addInterceptor { chain -> com.music.bitchord.data.Http.forkInterceptor?.intercept(chain) ?: chain.proceed(chain.request()) } // fork: kept Navidrome covers
             .addInterceptor { chain ->
                 chain.proceed(
                     chain.request().newBuilder()

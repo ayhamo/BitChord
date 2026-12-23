@@ -184,7 +184,7 @@ object DownloadStore {
             title.isEmpty() -> artist
             else -> "$artist - $title"
         }.ifEmpty { song.videoId }
-        return "${stem.take(MAX_STEM_CHARS).trimEnd()}.$extension"
+        return "${forkTakeUtf8(stem.take(MAX_STEM_CHARS), FORK_MAX_STEM_BYTES).trimEnd()}.$extension" // fork: + the byte cut (ForkDownloadHelpers.kt)
     }
 
     /**
@@ -405,8 +405,7 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
             val target = privateFile(context, name)
             val folder = target.parentFile ?: error("No download folder")
             if (!folder.exists() && !folder.mkdirs()) error("Could not create ${folder.path}")
-            val part = File(folder, ".$name.part")
-            part.delete()
+            val part = forkPartFile(folder, ".$name") // fork: was File(folder, ".$name.part") + delete()
             return Pending(context, Uri.fromFile(target), name, part = part, target = target)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -435,8 +434,7 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
         val target = legacyFile(name)
         val folder = target.parentFile ?: error("No Music folder on this device")
         if (!folder.exists() && !folder.mkdirs()) error("Could not create ${folder.path}")
-        val part = File(folder, "$name.part")
-        part.delete()
+        val part = forkPartFile(folder, name) // fork: was File(folder, "$name.part") + delete()
         return Pending(context, Uri.fromFile(target), name, part = part, target = target)
     }
 

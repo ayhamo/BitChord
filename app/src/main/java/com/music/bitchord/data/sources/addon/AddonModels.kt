@@ -80,6 +80,7 @@ data class AddonManifest(
      * later. Read through [requiresBitChordAuth].
      */
     @SerialName("bitchordAuth") val bitchordAuth: JsonElement? = null,
+    @SerialName("limits") val forkLimits: JsonElement? = null, // fork: an addon's own request limits (ForkAddonLimitsPhone)
 ) {
     val requiresBitChordAuth: Boolean get() = bitchordAuth.asFlag() ?: false
 
@@ -208,6 +209,15 @@ data class AddonTrack(
      * saved on the path that has to finish before audio starts.
      */
     @SerialName("streamURL") val streamURL: String? = null,
+    // fork: what says a row is cached on a debrid-backed addon (NullBeat's infotext), read as JSON (ForkAddonLimitsPhone)
+    @SerialName("infotext") val forkInfotext: JsonElement? = null,
+    @SerialName("infoText") val forkInfoText: JsonElement? = null,
+    @SerialName("cached") val forkCached: JsonElement? = null,
+    @SerialName("isCached") val forkIsCached: JsonElement? = null,
+    // fork: NullBeat's Atmos flags (rulebook protocol §3), read as JSON so a stray type can't fail a search
+    @SerialName("isAtmos") val forkIsAtmos: JsonElement? = null,
+    @SerialName("isAtmosOnly") val forkIsAtmosOnly: JsonElement? = null,
+    @SerialName("isrc") val forkIsrc: JsonElement? = null, // fork: the row's ISRC, for the rulebook's ISRC-first rule (ForkAddonPickPhone)
 ) {
     val durationSec: Int? get() = duration?.takeIf { it > 0 }?.toInt()
 
@@ -235,7 +245,7 @@ data class AddonTrack(
      * rather than the best. See [AddonSource.search][com.music.bitchord.data.sources.AddonSource].
      */
     val isDolbyAtmos: Boolean
-        get() = atmos == true || ATMOS_HINT.containsMatchIn(
+        get() = atmos == true || forkIsAtmos.asFlag() == true || forkIsAtmosOnly.asFlag() == true || ATMOS_HINT.containsMatchIn( // fork: NullBeat's isAtmos / isAtmosOnly
             "$audioQuality ${audioMode.orEmpty()} ${audioModes.joinToString(" ")} $format",
         )
 

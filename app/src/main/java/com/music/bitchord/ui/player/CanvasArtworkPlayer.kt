@@ -379,8 +379,8 @@ internal fun AndroidCanvasArtworkPlayer(
     // regardless of playback state, so coming back from background always has
     // a surface ready and `onRenderedFirstFrame()` fires naturally.
     val foreground = rememberIsForeground()
-    LaunchedEffect(foreground, pausedForTransition) {
-        val play = foreground && !pausedForTransition
+    LaunchedEffect(foreground, pausedForTransition, isPlaying) { // fork: isPlaying
+        val play = foreground && !pausedForTransition && isPlaying // fork: the clip holds its frame while the music is paused
         val afterTransition = gate.heldForTransition
         gate.heldForTransition = pausedForTransition
         // Held a moment longer on the way out of a transition, if asked: the
@@ -514,6 +514,7 @@ internal fun AndroidCanvasArtworkPlayer(
                 // visible underneath for the length of the fade.
                 isOpaque = false
                 if (nowPlaying) setLayerPaint(Paint().apply { this.alpha = 0 }) else this.alpha = 0f
+                com.music.bitchord.fork.ForkClipFraming.track(this) { url } // fork: a music-video loop's crop and bars, read by applyContentTransform
                 player.setVideoTextureView(this)
                 // setVideoTextureView installs ExoPlayer's own listener, and
                 // the player has to keep it — it is how the surface reaches
@@ -808,6 +809,7 @@ private fun TextureView.applyContentTransform(
             setScale(1f, viewAspect / clipAspect, pivotX, pivotY)
         }
     }
+    com.music.bitchord.fork.ForkClipFraming.frame(this, matrix, clipAspect, contentMode == CanvasContentMode.FIT_PORTRAIT && clipAspect < 1f) // fork: a music-video loop: its bars out of view, its crop where the action is
     setTransform(matrix)
     return true
 }
@@ -1101,7 +1103,7 @@ internal fun mimeTypeOf(url: String): String? {
 internal fun newCanvasDecoder(context: Context): ExoPlayer {
     val player = ExoPlayer.Builder(context)
         .setMediaSourceFactory(
-            DefaultMediaSourceFactory(CanvasCache.dataSourceFactory(OkHttpDataSource.Factory(Http.client))),
+            DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(context, CanvasCache.dataSourceFactory(OkHttpDataSource.Factory(Http.client)))), // fork: + DefaultDataSource, so a local file (a music-video loop) plays; http still goes through the cache
         )
         .build()
     try {

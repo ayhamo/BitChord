@@ -409,6 +409,7 @@ class PrecisionAudioSink(
             }
 
             // Process normalized Float32 samples through custom DSP chain
+            dspChain.forkMixing = loopRendering // fork: the loop mix sums two songs; see DspChain.forkMixing
             dspChain.karaoke.blockTrackUs =
                 if (loopBlockUs == C.TIME_UNSET) C.TIME_UNSET else loopBlockUs - loop.streamOffsetUs
             dspChain.process(audioBlock)
@@ -592,6 +593,7 @@ class PrecisionAudioSink(
             audioBlock.reset(frames)
             arm.renderer.render(loopNextFrame, audioBlock.samples, 0, frames)
             loopNextFrame += frames
+            dspChain.forkMixing = true // fork: see DspChain.forkMixing
             dspChain.process(audioBlock)
             outputByteBuffer.clear()
             PcmBoundary.encode(sourceBlock = audioBlock, encoding = outEncoding, outputBuffer = outputByteBuffer)

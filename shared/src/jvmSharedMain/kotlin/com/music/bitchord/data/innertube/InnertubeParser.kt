@@ -316,6 +316,11 @@ object InnertubeParser {
         return out
     }
 
+    // fork: the item readers ForkHomeFeedParser shares (YouTube Music's Home 1:1)
+    internal fun forkTwoRowItem(renderer: JsonObject?): ShelfItem? = parseTwoRowItem(renderer)
+    internal fun forkListSong(renderer: JsonObject?): Song? = parseResponsiveListItem(renderer)
+    internal fun forkArtistRow(renderer: JsonObject?): ShelfItem? = parseArtistRow(renderer)
+
     private fun carouselShelf(carousel: JsonObject): HomeShelf? {
         val header = carousel.o("header").o("musicCarouselShelfBasicHeaderRenderer")
         val title = header.o("title").runs()
@@ -339,7 +344,8 @@ object InnertubeParser {
         if (items.isEmpty()) return null
         val shelfTitle = title.ifBlank { "For you" }
         val fromList = contents.firstOrNull().o("musicResponsiveListItemRenderer") != null
-        return HomeShelf(shelfTitle, items, strapline, layout = shelfLayoutFor(shelfTitle, items, fromList))
+        val more = ForkShelfMore.carousel(header) // fork: the heading's See all link (Revived 367bf58e)
+        return HomeShelf(shelfTitle, items, strapline, moreBrowseId = more?.browseId, moreParams = more?.params, layout = shelfLayoutFor(shelfTitle, items, fromList)) // fork: + more
     }
 
     private fun plainShelf(shelf: JsonObject): HomeShelf? {
@@ -349,7 +355,8 @@ object InnertubeParser {
         }.map { ShelfItem(it.title, it.artist, it.thumbnailUrl, it.videoId, null, isVideo = it.isVideo) }
         if (items.isEmpty()) return null
         val shelfTitle = title.ifBlank { "For you" }
-        return HomeShelf(shelfTitle, items, layout = shelfLayoutFor(shelfTitle, items, fromList = true))
+        val more = ForkShelfMore.plain(shelf) // fork: the heading's See all link (Revived e7affc8b)
+        return HomeShelf(shelfTitle, items, moreBrowseId = more?.browseId, moreParams = more?.params, layout = shelfLayoutFor(shelfTitle, items, fromList = true)) // fork: + more
     }
 
     /**
@@ -501,6 +508,7 @@ object InnertubeParser {
         return button2.o("subscriberCountWithSubscribeText").firstRunText()
             ?: button1.o("longSubscriberCountText").firstRunText()
             ?: button1.o("shortSubscriberCountText").firstRunText()
+            ?: if (ForkArtistStats.plainSubscriberCount) button1.o("subscriberCountWithSubscribeText").firstRunText() ?: button1.o("subscriberCountText").firstRunText() else null // fork: today's header has only these (ForkArtistStats); PC only
     }
 
     /** "3.4M monthly listeners", off the same header as [subscriberCount]. */

@@ -165,6 +165,7 @@ import com.music.bitchord.ui.components.ExplicitSongTitle
 import com.music.bitchord.ui.components.LIBRARY_GRID_SPACING
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
+import com.music.bitchord.ui.components.forkRowMax
 import com.music.bitchord.ui.components.NUMBERED_ROW_DIVIDER_INSET
 import com.music.bitchord.ui.components.RowMoreButton
 import com.music.bitchord.ui.components.ROW_DIVIDER_INSET
@@ -388,6 +389,7 @@ fun DetailScreen(
         rawSongs.withIndex().associate { (i, s) -> s.videoId to ((if (byTag) s.trackNumber else null) ?: (i + 1)) }
     }
     val isArtist = page.type == BrowseType.ARTIST
+    val forkSections = com.music.bitchord.ui.components.forkWithSimilarArtists(page.browseId, page.sections) // fork: a Navidrome artist's "Similar artists"
     val disableArtistVideo by AppSettings.disableArtistVideo.collectAsStateWithLifecycle()
     // Whether the top release card's album is already saved isn't on the shelf
     // item; it is read off the album once, as soon as the card is known.
@@ -397,12 +399,13 @@ fun DetailScreen(
     // confirmed by a shared title in both catalogues — so it waits for the
     // page's songs. Null until (and unless) it arrives; the YouTube header
     // stands in meanwhile.
-    var appleArt by remember(page.browseId) {
-        mutableStateOf(if (isArtist) AppleArtistArtRepository.cached(page.browseId) else null)
+    val forkArtistImages = com.music.bitchord.fork.ForkArtistArt.imagesOn() // fork: canvas.md 13.8 "Artist images"
+    var appleArt by remember(page.browseId, forkArtistImages) { // fork: + forkArtistImages
+        mutableStateOf(if (isArtist && forkArtistImages) AppleArtistArtRepository.cached(page.browseId) else null) // fork: + forkArtistImages
     }
     val songsLoading = page.songs is UiState.Loading
-    LaunchedEffect(page.browseId, page.title, songsLoading) {
-        if (isArtist && !songsLoading) {
+    LaunchedEffect(page.browseId, page.title, songsLoading, forkArtistImages) { // fork: + forkArtistImages
+        if (isArtist && forkArtistImages && !songsLoading) { // fork: + forkArtistImages
             appleArt = AppleArtistArtRepository.artFor(page.browseId, page.title) { page.appleCatalogue() } ?: appleArt
         }
     }
@@ -494,7 +497,8 @@ fun DetailScreen(
     // Animated cover art on the header, the same feature the player has.
     // Albums only: a playlist's artwork is a collage and an artist page's is a
     // photograph, and neither is something a label publishes a canvas for.
-    val canvasEnabled by AppSettings.animatedCanvas.collectAsStateWithLifecycle()
+    val canvasEnabled = AppSettings.animatedCanvas.collectAsStateWithLifecycle().value &&
+        com.music.bitchord.ui.player.ForkCanvasSwitch.covers.collectAsStateWithLifecycle().value // fork: && "Animated covers" (Apple Music and the other services)
     val fullBleedArtwork by AppSettings.fullBleedDetailArtwork.collectAsStateWithLifecycle()
     val prioritizeSpotifyCanvas by AppSettings.effectivePrioritizeSpotifyCanvas.collectAsStateWithLifecycle()
     val disableSpotifyCanvas by AppSettings.disableSpotifyCanvas.collectAsStateWithLifecycle()
@@ -517,7 +521,7 @@ fun DetailScreen(
         canvas = CanvasRepository.canvasForAlbum(page.title, credit) ?: canvas
     }
     // An artist's clip comes with the same Apple lookup as its photograph.
-    val artistVideo = if (disableArtistVideo) null else appleArt?.videoUrl
+    val artistVideo = if (disableArtistVideo) null else com.music.bitchord.fork.ForkArtistArt.video(appleArt?.videoUrl) // fork: canvas.md 13.8 "Artist videos" and their quality
     LaunchedEffect(artistVideo, canvasEnabled, disableArtistVideo) {
         if (isArtist) canvas = artistVideo?.takeIf { canvasEnabled && !disableArtistVideo }?.let { CanvasArtwork(url = it) }
     }
@@ -853,10 +857,11 @@ fun DetailScreen(
             }
 
             // Albums / Singles & EPs carousels (artist pages).
-            items(page.sections) { shelf ->
-                val canShowAll = shelf.items.size > ARTIST_ROW_MAX_ITEMS
-                val displayItems = remember(shelf.items) {
-                    if (canShowAll) shelf.items.take(ARTIST_ROW_MAX_ITEMS) else shelf.items
+            items(forkSections) { shelf -> // fork: forkSections for page.sections
+                val maxItems = forkRowMax(ARTIST_ROW_MAX_ITEMS, 14.dp) // fork: the cap follows the window's width
+                val canShowAll = shelf.items.size > maxItems
+                val displayItems = remember(shelf.items, maxItems) {
+                    if (canShowAll) shelf.items.take(maxItems) else shelf.items
                 }
                 Column(Modifier.padding(top = 22.dp)) {
                     SectionHeading(
@@ -1292,6 +1297,7 @@ private fun DetailSearchField(
 
 internal fun List<Song>.sortedForDetail(sort: SongSort): List<Song> = when (sort) {
     SongSort.DEFAULT -> this
+    SongSort.REVERSED -> asReversed() // fork
     // Untagged rows go after the tagged ones, in the order they already had,
     // rather than interleaving at the head; a page with no tags at all is
     // left exactly as it came.

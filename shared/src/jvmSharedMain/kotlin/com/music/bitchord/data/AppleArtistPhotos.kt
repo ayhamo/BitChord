@@ -117,7 +117,7 @@ object AppleArtistPhotos {
         val url = "https://itunes.apple.com/search?term=${URLEncoder.encode(artistName, "UTF-8")}" +
             "&entity=musicArtist&limit=5"
         val body = client.newCall(Request.Builder().url(url).header("User-Agent", USER_AGENT).build())
-            .execute().use { if (it.isSuccessful) it.body?.string() else null } ?: return null
+            .execute().use { if (it.isSuccessful) it.body?.string() else if (it.code == 429 || it.code == 403) throw java.io.IOException("http ${it.code}") else null } ?: return null // fork: a rate limit is a failed lookup, not a remembered "no photo" (ForkAppleBackoff)
         val results = json.parseToJsonElement(body).jsonObject["results"]?.jsonArray ?: return null
         return results.asSequence()
             .map { it.jsonObject }
@@ -141,6 +141,7 @@ object AppleArtistPhotos {
     /** The page's `og:image`, read off its head and the download dropped as soon as it's found. */
     private fun ogImage(pageUrl: String): String? =
         client.newCall(Request.Builder().url(pageUrl).header("User-Agent", USER_AGENT).build()).execute().use { response ->
+            if (response.code == 429 || response.code == 403) throw java.io.IOException("http ${response.code}") // fork: as above
             if (!response.isSuccessful) return null
             val source = response.body?.source() ?: return null
             val buffer = Buffer()

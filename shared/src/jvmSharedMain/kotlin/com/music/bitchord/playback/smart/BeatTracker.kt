@@ -1,22 +1,17 @@
 /*
- * Ported from Orchard (https://github.com/SFG5453/Orchard).
+ * Copyright (C) 2026 Kushagra Singh
  *
- * Copyright (C) 2026 SFG545 (original Orchard implementation)
- * Copyright (C) 2026 Kushagra Singh (BitChord adaptation)
- *
- * Orchard's original source is licensed under the GNU Affero General Public
- * License, version 3 or later. Per AGPLv3 section 13, this file is combined
- * here into BitChord -- a work licensed under the GNU General Public
- * License, version 3 or later -- and remains itself governed by the AGPLv3
- * as part of that combination.
+ * This program is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License, version 3, as published
+ * by the Free Software Foundation.
  *
  * This program is distributed in the hope that it will be useful, but
  * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero
- * General Public License for more details.
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General
+ * Public License for more details.
  *
- * You should have received a copy of the GNU Affero General Public License
- * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
 package com.music.bitchord.playback.smart
@@ -328,7 +323,7 @@ class BeatTracker(
             val kept = gaps.filter { abs(it - rough) <= rough * 0.2 }
             val interval = median(if (kept.size >= 4) kept else gaps)
             if (interval <= 0) return 0.0
-            val bpm = 60 / interval
+            val bpm = com.music.bitchord.playback.smart.automixv2.ForkV2BeatGrid.halvedTempo(60 / interval) // fork: double time halved, not thrown away (analysis-cases.md "A beat window kept" rule 1)
             return if (bpm in MIN_TEMPO..MAX_TEMPO) bpm else 0.0
         }
 

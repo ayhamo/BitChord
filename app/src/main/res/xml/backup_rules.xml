@@ -13,6 +13,8 @@
     <exclude domain="sharedpref" path="bitchord_auth_plain.xml" />
     <exclude domain="sharedpref" path="bitchord_sources.xml" />
     <exclude domain="sharedpref" path="bitchord_sources_plain.xml" />
+    <exclude domain="sharedpref" path="bitchord_navidrome.xml" />
+    <exclude domain="sharedpref" path="bitchord_navidrome_plain.xml" />
     <!-- Addon token and tester code: credentials for this phone's owner
          (see AddonAuth). The *_secure files are the encrypted stores; the
          unsuffixed names are the legacy plain files they migrate from and the
@@ -25,6 +27,17 @@
     <exclude domain="sharedpref" path="bitchord_last_played.xml" />
     <exclude domain="sharedpref" path="bitchord_bounded_context.xml" />
     <exclude domain="sharedpref" path="bitchord_party_queue_stash.xml" />
+    <!-- Kept songs are gigabytes and past the backup quota, and these two hold cover addresses with the server login's token. -->
+    <exclude domain="file" path="navidrome_offline/" />
+    <exclude domain="file" path="fork_queues.json" />
+    <!-- The playing song's cover address, a server's with its login. -->
+    <exclude domain="sharedpref" path="bitchord_widget.xml" />
+    <!-- Station logo addresses; older ones hold a server login. -->
+    <exclude domain="sharedpref" path="bitchord_radio_logos.xml" />
+    <exclude domain="sharedpref" path="bitchord_navidrome_artist_pictures.xml" />
+    <exclude domain="sharedpref" path="bitchord_handoff.xml" />
+    <exclude domain="database" path="exoplayer_internal.db" />
+    <exclude domain="database" path="exoplayer_internal.db-journal" />
     <!-- Party pseudonym key (Keystore-bound) and party server/token/device
          identity: session state, not backup data. -->
     <exclude domain="sharedpref" path="bitchord_party_secret.xml" />

@@ -187,6 +187,7 @@ object SourceResolver {
         album = uri.getQueryParameter("l"),
         isExplicit = uri.getQueryParameter("e")?.let { it == "1" },
         isVideo = uri.getQueryParameter("m") == "1",
+        isrc = ForkAddonStream.songIsrc(uri.getQueryParameter("v")), // fork: ISRC first during playback too (ForkAddonStream.songIsrc)
     )
 
     /**
@@ -288,10 +289,11 @@ object SourceResolver {
         // explicitly converts the current item in the player. A module match
         // is another recording and can be a wrong song altogether.
         if (target.title.isBlank() || target.isVideo) return null
+        com.music.bitchord.fork.ForkHandoffPhone.preferredStream(target)?.let { return it } // fork: the copy the other device played this song as, once
         val active = SourceRegistry.activeForPlayback()
         val youtube = active.firstOrNull { it.kind == SourceKind.YOUTUBE } ?: return null
         val request = requestForNow()
-        val (source, stream) = bestAcross(rankedAbove(youtube.configId, active), target, request)
+        val (source, stream) = bestAcross(rankedAbove(youtube.configId, active), target, request, accept = com.music.bitchord.fork.ForkAddonFloorPhone::raceAccepts) // fork: the rulebook's lossy floor is part of the race (8.2.1)
             ?: return null
         // Says what was found, not what the caller will do with it. This
         // line used to read "substituted" unconditionally, including for
@@ -467,6 +469,7 @@ object SourceResolver {
                 driftSec = upgradeSlackSec(),
                 lengthLater = length?.let { pending -> { pending.await() } },
                 checkFileLength = true,
+                accept = com.music.bitchord.fork.ForkAddonFloorPhone::raceAccepts, // fork: the rulebook's lossy floor (8.2.1)
             )
         } finally {
             length?.cancel()
@@ -599,8 +602,10 @@ object SourceResolver {
         target: TrackMatcher.Target,
         playing: StreamFormat? = null,
         servedBy: String? = null,
+        forkLook: com.music.bitchord.fork.ForkAddonFloorPhone.Look? = null, // fork: the rulebook's pass after a copy plays (8.2.1)
     ): SourceStream? {
         if (target.title.isBlank() || target.durationSec == null || target.isVideo) return null
+        if (com.music.bitchord.fork.ForkNextRowPhone.exhausted(target)) return null // fork: the song used up its next rows (8.1.4): what plays stays, no more searches
         val request = requestForNow()
         val active = SourceRegistry.activeForPlayback()
         val youtube = active.firstOrNull { it.kind == SourceKind.YOUTUBE } ?: return null
@@ -633,7 +638,7 @@ object SourceResolver {
         // and the seam then landed mid-song rather than near its start. Raced,
         // the same swap happens inside a second.
         val (source, chosen) = bestAcross(
-            rankedAbove(youtube.configId, active).filterNot { it.configId == servedBy },
+            com.music.bitchord.fork.ForkAddonFloorPhone.sources(forkLook, rankedAbove(youtube.configId, active), servedBy), // fork: was rankedAbove(…).filterNot { it.configId == servedBy }
             target,
             request,
             waitForAll = true,
@@ -641,7 +646,7 @@ object SourceResolver {
             requireSharedArtist = true,
             driftSec = upgradeSlackSec(),
         ) { candidate, stream ->
-            worthSwapping(stream.format, playing).also { worth ->
+            com.music.bitchord.fork.ForkAddonFloorPhone.worth(forkLook, stream.format, playing) { worthSwapping(stream.format, playing) }.also { worth -> // fork: was worthSwapping(stream.format, playing)
                 // Named rather than skipped silently. This is the one refusal
                 // in the upgrade path that discards a stream already found,
                 // matched and length-checked, and a silent skip reads in the log
@@ -1233,7 +1238,7 @@ object SourceResolver {
             // A strict search against no runtime at all is an empty one — see
             // [strictLength] — so with nothing to measure by, it is not strict.
             val strict = strictLength && matchOn.durationSec != null
-            var matches = TrackMatcher.ranked(candidates, matchOn)
+            var matches = ForkAddonPickPhone.ranked(source, candidates, matchOn, if (strict) driftSec else null) ?: TrackMatcher.ranked(candidates, matchOn) // fork: an addon's rows held to the rulebook's rowsToOpen
             if (requireSharedArtist) {
                 matches = matches.filter { TrackMatcher.sharesArtist(matchOn.artist, it.artist) }
             }
@@ -1409,7 +1414,10 @@ object SourceResolver {
         checkFileLength: Boolean = false,
     ): SourceStream? {
         val wantsLossless = request is StreamRequest.Lossless
-        val ordered = preferred(matches, target, wantsLossless, sameLengthSec)
+        val ordered = com.music.bitchord.data.sources.addon.ForkAddonLimitsPhone.cachedFirst( // fork: cached rows first within a tier
+            source,
+            com.music.bitchord.fork.ForkNextRowPhone.left(target, source.configId, preferred(matches, target, wantsLossless, sameLengthSec)), // fork: was preferred(…); a row refused for the song is passed over (rulebook 8.1.4)
+        )
         var settleFor: SourceStream? = null
         var best: SourceStream? = null
         for (match in ordered.take(STREAM_ATTEMPTS)) {
@@ -1427,9 +1435,12 @@ object SourceResolver {
                 durationSec = TrackMatcher.secondsOf(match.durationText),
                 sourceConfigId = source.configId,
             )
+            com.music.bitchord.fork.ForkNextRowPhone.opened(stream.url, source.configId, trackId) // fork: which row this URL came from, for a refusal (rulebook 8.1.4)
+            if (com.music.bitchord.fork.ForkNextRowPhone.refusesManifest(target, source, stream)) { if (com.music.bitchord.fork.ForkNextRowPhone.exhausted(target)) break else continue } // fork: an addon's manifest is refused, the next row opens (rulebook 8.1.4 + 8.1.6)
             // Dropped outright, not kept as a floor: a clip is not a lesser
             // copy of the recording, it is not the recording.
             if (checkFileLength && cutShort(source, match, stream, target)) continue
+            com.music.bitchord.fork.ForkHandoffPhone.noteOpened(target, source.configId, trackId) // fork: which track id this source served, for the handoff note
             val served = stream.format
             if (!wantsLossless || served.isLossless == true || served.isDolbyAtmos || served.statesNothingLossy) {
                 TrackLog.d(

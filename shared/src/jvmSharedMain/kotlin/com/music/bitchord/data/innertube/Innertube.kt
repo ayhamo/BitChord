@@ -428,6 +428,7 @@ object Innertube {
         scopeLock.withLock { scope = null }
         ensureSessionScope()
     }
+    suspend fun forkAccountKey(): String? { if (cookie == null) return null; ensureSessionScope(); val s = scope; return pageIdFor(s) ?: dataSyncIdFor(s) } // fork: the account/channel the Spotify sync writes to (audit 2026-11-28 #6)
 
     /**
      * The music.youtube.com shell, fetched with the session, for its `ytcfg`.
@@ -716,6 +717,7 @@ object Innertube {
             put("isAudioOnly", true)
         }
 
+    suspend fun forkCaptionsPlayer(videoId: String): JsonObject = postMusic("player") { put("videoId", videoId); put("contentCheckOk", true); put("racyCheckOk", true) } // fork: the caption tracks for ForkYouTubeCaptions (lyrics.md §11.2)
     /** Timed caption transcript used as a last-resort lyrics source. */
     suspend fun transcript(videoId: String): JsonObject = postMusic("get_transcript") {
         // get_transcript expects a tiny protobuf: field 1, length, video id.

@@ -43,6 +43,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -234,6 +235,7 @@ internal fun PlayerScrubber(
     transitionWindow: ClosedFloatingPointRange<Float>?,
     onScrub: (Float) -> Unit,
     onScrubFinished: () -> Unit,
+    forkSongId: String? = null, // fork: whose best part the mark may show (ForkBestParts.markFor); before centerLabel, which callers pass as a trailing lambda
     centerLabel: @Composable BoxScope.() -> Unit = {},
 ) {
     val shown = shown()
@@ -269,6 +271,7 @@ internal fun PlayerScrubber(
                 // so pull the labels back up under it.
                 .offset(y = -SCRUBBER_LABEL_LIFT),
         ) {
+            ForkBestPartMark(durationMs, forkSongId) // fork: the best part's mark under the bar (canvas.md §14 rule 4), the playing song's only
             // Dodged like the bottom row's glyphs — see [SCRUBBER_LABELS_DODGED].
             val chrome = LocalPlayerChrome.current
             val dodged = chrome && SCRUBBER_LABELS_DODGED
@@ -280,12 +283,12 @@ internal fun PlayerScrubber(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = formatTime((shown * durationMs).toLong()),
+                    text = ForkLiveClock.elapsed() ?: formatTime((shown * durationMs).toLong()), // fork: a station's time
                     style = MaterialTheme.typography.labelMedium,
                     color = timeColor,
                 )
                 Text(
-                    text = if (showTotalDuration && totalDuration != null) {
+                    text = ForkLiveClock.remaining() ?: if (showTotalDuration && totalDuration != null) { // fork: a station is live
                         formatTime(totalDuration)
                     } else {
                         "-" + formatTime(durationMs - (shown * durationMs).toLong())
@@ -544,6 +547,7 @@ internal fun BestPartPill(
     if (!enabled) return
     val start by produceState<Long?>(null, song.videoId) {
         value = runCatching { PlayerPlatform.host.bestPartMs(song) }.getOrNull()
+        com.music.bitchord.data.canvas.ForkBestParts.follow(song.videoId) { value = it } // fork: a chorus found later or "Your best part" saved now reaches the pill
     }
     // Remembered per track: having been heard is what puts the button away.
     var heard by remember(song.videoId) { mutableStateOf(false) }
@@ -1225,6 +1229,7 @@ internal fun CircleGlyph(
         modifier = modifier
             .size(34.dp)
             .clip(CircleShape)
+            .playerHoverDisc() // fork: lights under a mouse (ForkPlayerHover); touch has no hover
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -1655,6 +1660,8 @@ private fun PillSegment(
 ) {
     val haptics = rememberHaptics()
     val lastTap = remember { mutableLongStateOf(-tapWindowMs) }
+    val forkHover = remember { MutableInteractionSource() } // fork: ForkPlayerHover
+    val hover by rememberPlayerHover(forkHover) // fork
     val chrome = LocalPlayerChrome.current
     Box(
         modifier = Modifier
@@ -1662,9 +1669,10 @@ private fun PillSegment(
             .height(BOTTOM_ACTION_SIZE)
             // Round the highlight and both fades, not inside them — see [CircleGlyph].
             .additiveChrome(chrome && !vibrant)
-            .background(if (highlighted) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+            .background(Color.White.copy(alpha = (if (highlighted) 0.14f else 0f) + 0.08f * hover)) // fork: + hover (ForkPlayerHover); was highlighted-only
+            .hoverable(forkHover) // fork
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = forkHover, // fork: was a fresh MutableInteractionSource()
                 indication = null,
                 enabled = !loading,
             ) {
@@ -2335,7 +2343,7 @@ private fun LosslessOrStats(
         // [nerdStats] exists there is something measured to show instead, so
         // only a genuinely unmeasured track — or a real race via
         // [stillRacing] — earns this label.
-        (stillRacing && nerdStats?.isLossless != true) ||
+        (stillRacing && nerdStats?.isLossless != true && !ForkUpgradeBadge.keeps(nerdStats)) || // fork: an addon copy that plays keeps its badge through the upgrade pass
             (isLoading && losslessRequested && nerdStats == null) -> LosslessLabel(
             text = stringResource(Res.string.upgrading_quality),
             iconPainter = painterResource(Res.drawable.ic_lossless),

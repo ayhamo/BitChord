@@ -55,6 +55,9 @@ internal class StableSessionPlayer(
 
     @Volatile private var delegate: Player = initial
 
+    /** fork: the deck's own player behind the facade, for [forkUnmasked] (the session's player is always this facade now). */
+    internal val forkDelegate: Player get() = delegate
+
     /** The player this facade currently forwards to (the active deck's session wrapper). */
     val current: Player get() = delegate
 
@@ -224,12 +227,12 @@ internal class StableSessionPlayer(
     }
 
     override fun handleSetVolume(volume: Float): ListenableFuture<*> {
-        delegate.volume = volume
+        ForkSessionVolume.forward(delegate, volume) // fork: the device volume, not the fade gain (ForkSessionVolume)
         return done()
     }
 
     override fun handleSetVolume(volume: Float, flags: Int): ListenableFuture<*> {
-        delegate.volume = volume
+        ForkSessionVolume.forward(delegate, volume, flags) // fork: as above
         return done()
     }
 

@@ -130,7 +130,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val signedIn: StateFlow<Boolean> = _signedIn.asStateFlow()
 
     private val _home = MutableStateFlow<UiState<List<HomeShelf>>>(UiState.Loading)
-    val home: StateFlow<UiState<List<HomeShelf>>> = _home.asStateFlow()
+    val home: StateFlow<UiState<List<HomeShelf>>> = com.music.bitchord.data.navidrome.NavidromeHome.onTop(_home, viewModelScope) // fork: was _home.asStateFlow()
 
     /**
      * Token for the next page of Home shelves; null once there's nothing
@@ -389,6 +389,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val artist: String,
         val durationMs: Long,
         val album: String?,
+        val localUri: String? = null, // fork: for forkBackOnline's second ask
     )
 
     private var currentLyricsRequest: LyricsRequest? = null
@@ -437,11 +438,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // dropped as a duplicate, and leave the track marked as being looked up
         // by nobody — which is what left a paused track loading for ever, since
         // pausing is when the duration is most likely to arrive a frame late.
-        if (localUri == null && durationMs <= 0L) return
+        if (localUri == null && durationMs <= 0L) { if (currentLyricsRequest?.videoId != videoId) forkDropStaleLyrics(sources.isEmpty()); return } // fork: was `return`
         lyricsFor = key
         lyricsGeneration += 1
         val generation = lyricsGeneration
-        currentLyricsRequest = LyricsRequest(videoId, title, artist, durationMs, album)
+        currentLyricsRequest = LyricsRequest(videoId, title, artist, durationMs, album, localUri) // fork: + localUri
         selectedLyricsSource = null
         manualLyricsJobs.values.forEach(Job::cancel)
         manualLyricsJobs.clear()
@@ -470,6 +471,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // on them would cost every such file the synced lyrics it got
             // before the file's own words were read at all.
             var embeddedPlain: List<LyricLine>? = null
+            var forkServerLines: List<LyricLine>? = null // fork: a Navidrome song's line-timed lyrics, until a word-timed source answers
             if (localUri != null) {
                 EmbeddedLyrics.forUri(getApplication(), localUri)?.let { embedded ->
                     _lyrics.value = embedded
@@ -477,7 +479,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     // not which of the eight services they came from months ago.
                     _lyricsSource.value = null
                     _lyricsChecked.value = true
-                    if (EmbeddedLyrics.isSynced(embedded)) return@launch
+                    if (EmbeddedLyrics.isSynced(embedded)) {
+                        // fork: was `return@launch`; line-timed server lyrics still ask the sources for word timing (ForkNavidromeWordTimed)
+                        if (com.music.bitchord.data.navidrome.NavidromeLyrics.songIdFor(localUri) == null || !com.music.bitchord.data.navidrome.ForkNavidromeWordTimed.asksOnline(embedded)) return@launch
+                        forkServerLines = embedded
+                        return@let
+                    }
                     embeddedPlain = embedded
                 }
             }
@@ -495,13 +502,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 },
                 onSourceCancelled = { source -> providerCancelled(generation, source) },
             )
+            com.music.bitchord.data.navidrome.NavidromeLyrics.remember(videoId, found?.lines) // fork: shown again with no network
             val picked = selectedLyricsSource?.let(lyricsProviderResults::get)
             // The file's own words beat a stranger's untimed copy; only timing,
             // or a provider the listener picked by hand, displaces them.
             val selected = picked
                 ?: found?.takeIf { embeddedPlain == null || EmbeddedLyrics.isSynced(it.lines) }
-            if (selected == null && embeddedPlain != null) {
-                _lyrics.value = embeddedPlain
+                    ?.takeIf { forkServerLines == null || com.music.bitchord.data.navidrome.ForkNavidromeWordTimed.wins(it.lines) } // fork
+            val forkKept = embeddedPlain ?: forkServerLines // fork: was embeddedPlain
+            if (selected == null && forkKept != null) { // fork: was embeddedPlain != null
+                _lyrics.value = forkKept // fork: was embeddedPlain
                 _lyricsSource.value = null
             } else {
                 _lyrics.value = selected?.lines
@@ -509,6 +519,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             _lyricsChecked.value = true
         }
+    }
+
+    /**
+     * Fork: a new song whose length isn't known yet (no file, no duration from the player or the
+     * catalogue) used to leave the last song's lines up under it until a length came, or for good.
+     * Drops them and everything the drawer held for that song, as a new lookup does, and gives up
+     * the claim so the song is looked up once its length arrives (and the last one again if the
+     * listener goes back). The generation moves on so a hand-picked provider still loading for the
+     * last song can't put its lines back.
+     */
+    private fun forkDropStaleLyrics(lyricsOff: Boolean) {
+        lyricsFor = null
+        currentLyricsRequest = null
+        lyricsGeneration += 1
+        lyricsJob?.cancel()
+        selectedLyricsSource = null
+        manualLyricsJobs.values.forEach(Job::cancel)
+        manualLyricsJobs.clear()
+        lyricsProviderResults.clear()
+        _lyricsProviderStates.value = LyricsSource.entries.associateWith { LyricsProviderState.NOT_FETCHED }
+        _lyrics.value = null
+        _lyricsSource.value = null
+        _lyricsChecked.value = lyricsOff // with lyrics off the player drops the strip, as it does once a lookup is skipped
     }
 
     /**
@@ -751,6 +784,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * registered, and people tap again.
      */
     fun setLike(videoId: String, status: LikeStatus) {
+        if (com.music.bitchord.data.navidrome.NavidromeStars.setLike(videoId, status, ::likeStatusOf, viewModelScope)) return // fork
         if (!requireSignIn()) return
         val previous = likeStatusOf(videoId)
         if (previous == status) return
@@ -1662,6 +1696,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 reloadRemoteDetail(com.music.bitchord.data.webdav.WebDavConfig.BROWSE_ID)
             }
         }
+        com.music.bitchord.data.navidrome.NavidromeHome.follow(viewModelScope, getApplication(), ::forkBackOnline) { reloadRemoteDetail(com.music.bitchord.data.navidrome.NavidromeSettings.BROWSE_ID) } // fork
         viewModelScope.launch {
             combine(
                 AppSettings.smbHost,
@@ -1707,6 +1742,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun refreshHomeRecents() {
         if (!_signedIn.value) return
+        if (!com.music.bitchord.data.model.FORK_HOME_UPSTREAM_EXTRAS) return // fork: no history shelf over YouTube's Home
         val identity = listenerKey()
         val generation = homeLoadGeneration.get()
         viewModelScope.launch {
@@ -1874,6 +1910,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openMoodGenre(item: MoodGenre) {
+        com.music.bitchord.data.navidrome.NavidromePages.tileSource(item.browseId)?.let { openDetail(item.browseId, item.title, it, item.thumbnailUrl, BrowseType.PLAYLIST); return } // fork
         _selectedMoodGenre.value = item
         _moodGenreShelves.value = UiState.Loading
         viewModelScope.launch {
@@ -1908,18 +1945,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // A new listener, or a retry: start from the whole feed again.
         clearHomeChip()
         _homeLoadingMore.value = false
-        _homeRecentlyPlayedLoading.value = _signedIn.value
+        _homeRecentlyPlayedLoading.value = _signedIn.value && com.music.bitchord.data.model.FORK_HOME_UPSTREAM_EXTRAS // fork: && extras
         // The core feed plus one browse per supplement. Recently played is left
         // out: it has its own skeleton at the head of the page rather than the
         // one at the tail.
-        _homePendingShelves.value = 1 + YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.size
-        loadTopPicks(identity, rebuild = false)
+        _homePendingShelves.value = 1 + YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.size.takeIf { com.music.bitchord.data.model.FORK_HOME_UPSTREAM_EXTRAS }.let { it ?: 0 } // fork: no supplements
+        if (com.music.bitchord.data.model.ForkHomeChips.selected.value == null) loadTopPicks(identity, rebuild = false) // fork: not on a chip's Home
         viewModelScope.launch {
+            launch { com.music.bitchord.data.navidrome.NavidromeHome.load(getApplication()) } // fork
             launch {
                 try {
-                    YtMusicRepository.home()
+                    YtMusicRepository.home(com.music.bitchord.data.model.ForkHomeChips.params) // fork: + the picked chip
                         .onSuccess { feed ->
                             if (!isCurrentHomeLoad(identity, generation)) return@onSuccess
+                            com.music.bitchord.data.model.ForkHomeChips.publish(feed.chips) // fork
                             homeContinuation = feed.continuation
                             if (feed.chips.isNotEmpty()) _homeChips.value = feed.chips
                             publishHomeShelves(feed.shelves)
@@ -1933,7 +1972,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     homeShelfRequestSettled(identity, generation)
                 }
             }
-            if (_signedIn.value) {
+            if (_signedIn.value && com.music.bitchord.data.model.FORK_HOME_UPSTREAM_EXTRAS) { // fork: && extras
                 launch {
                     YtMusicRepository.homeRecentlyPlayed()
                         .onSuccess { shelf ->
@@ -1947,7 +1986,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         }
                 }
             }
-            YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.forEach { browseId ->
+            YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.filter { com.music.bitchord.data.model.FORK_HOME_UPSTREAM_EXTRAS }.forEach { browseId -> // fork: filter, no supplements
                 launch {
                     try {
                         YtMusicRepository.homeSupplement(browseId).onSuccess { shelves ->
@@ -2026,6 +2065,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun refreshTopPicksIfStale() {
         if (topPicksJob?.isActive == true) return
+        if (com.music.bitchord.data.model.ForkHomeChips.selected.value != null) return // fork: a chip's Home shows no Top Picks; built after deselect
         if (topPicksSlotShown == null || topPicksSlotShown == topPicksSlot()) return
         loadTopPicks(listenerKey(), rebuild = false)
     }
@@ -2039,6 +2079,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // moment to land so the builder reads them off it instead of asking.
         val shelves = withTimeoutOrNull(8_000L) { _home.first { it !is UiState.Loading } }
             .let { (it as? UiState.Success)?.data.orEmpty() }
+            .takeIf { com.music.bitchord.data.model.ForkHomeChips.selected.value == null }.orEmpty() // fork: never from a chip's Home (Podcasts' shelves are no picks)
         return try {
             TopPicks.build(
                 homeShelves = shelves,
@@ -2062,7 +2103,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ?: return TopPicks.LocalTaste()
         return TopPicks.LocalTaste(
             artists = month.artists.take(10).map { ArtistRef(name = it.title, browseId = it.browseId) },
-            songs = month.songs.take(5).map { it.song },
+            songs = month.songs.map { it.song }.filterNot { com.music.bitchord.data.navidrome.NavidromeSettings.isNavidromeId(it.videoId) || com.music.bitchord.data.navidrome.NavidromeRadio.isRadio(it.videoId) }.take(5), // fork: filterNot, Top Picks seeds a YouTube station from these
             genres = month.genres.take(3).map { it.title },
             artistPlays = month.artists.mapNotNull { entry ->
                 entry.browseId?.let { it to entry.plays }
@@ -2094,24 +2135,40 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             })
             return
         }
-        val added = shelves.withoutRepeatsOf(existing)
-            .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
+        val added = (if (com.music.bitchord.data.model.FORK_HOME_UPSTREAM_EXTRAS) shelves.withoutRepeatsOf(existing) else shelves) // fork: YouTube's shelves as sent
+            .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) || !com.music.bitchord.data.model.FORK_HOME_UPSTREAM_EXTRAS } // fork: || !extras
         if (added.isNotEmpty()) _home.value = UiState.Success(existing + added)
+    }
+
+    /** Fork: the network is back. Home loads what it couldn't, and a song left without lyrics asks again. */
+    private fun forkBackOnline() {
+        when (_home.value) {
+            is UiState.Success -> viewModelScope.launch { com.music.bitchord.data.navidrome.NavidromeHome.load(getApplication()) }
+            is UiState.Loading -> Unit // on its way: restarting would throw that away
+            else -> loadHome()
+        }
+        val request = currentLyricsRequest ?: return
+        if (_lyrics.value != null) return
+        lyricsFor = null
+        loadLyrics(request.videoId, request.title, request.artist, request.durationMs, request.album, request.localUri)
     }
 
     /** Refreshes the core feed without blanking the current Play page first. */
     private suspend fun refreshHome(identity: String?) = coroutineScope {
-        val recent = if (_signedIn.value) async { YtMusicRepository.homeRecentlyPlayed() } else null
+        launch { com.music.bitchord.data.navidrome.NavidromeHome.load(getApplication()) } // fork
+        val recent = if (_signedIn.value && com.music.bitchord.data.model.FORK_HOME_UPSTREAM_EXTRAS) async { YtMusicRepository.homeRecentlyPlayed() } else null // fork: && extras
         // Top Picks keeps to its hour; a pull refreshes the feed, not the
         // picks, unless the hour has already turned over.
-        if (topPicksJob?.isActive != true) loadTopPicks(identity, rebuild = false)
-        YtMusicRepository.home().onSuccess { feed ->
-            if (identity != listenerKey()) return@onSuccess
+        if (topPicksJob?.isActive != true && com.music.bitchord.data.model.ForkHomeChips.selected.value == null) loadTopPicks(identity, rebuild = false) // fork: && no chip
+        val forkGeneration = homeLoadGeneration.get() // fork: a chip tapped meanwhile wins over this refresh
+        YtMusicRepository.home(com.music.bitchord.data.model.ForkHomeChips.params).onSuccess { feed -> // fork: + the picked chip
+            if (!isCurrentHomeLoad(identity, forkGeneration)) return@onSuccess // fork: was identity != listenerKey()
+            com.music.bitchord.data.model.ForkHomeChips.publish(feed.chips) // fork
             homeContinuation = feed.continuation
             if (feed.chips.isNotEmpty()) _homeChips.value = feed.chips
             homeSeenTitles.clear()
-            val shelves = feed.shelves.withoutRepeatsOf(emptyList())
-                .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
+            val shelves = (if (com.music.bitchord.data.model.FORK_HOME_UPSTREAM_EXTRAS) feed.shelves.withoutRepeatsOf(emptyList()) else feed.shelves) // fork: YouTube's shelves as sent
+                .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) || !com.music.bitchord.data.model.FORK_HOME_UPSTREAM_EXTRAS } // fork: || !extras
             if (shelves.isNotEmpty()) _home.value = UiState.Success(shelves)
         }
         recent?.await()?.onSuccess { shelf ->
@@ -2128,13 +2185,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val token = homeContinuation ?: return
         if (_homeLoadingMore.value) return
         val identity = listenerKey()
+        val forkGeneration = homeLoadGeneration.get() // fork: a page of the feed before a chip tap is dropped
         _homeLoadingMore.value = true
         viewModelScope.launch {
             YtMusicRepository.moreHome(token).onSuccess { feed ->
-                if (identity == listenerKey()) {
+                if (isCurrentHomeLoad(identity, forkGeneration)) { // fork: was identity == listenerKey()
                     val existing = (_home.value as? UiState.Success)?.data ?: emptyList()
-                    val added = feed.shelves.withoutRepeatsOf(existing)
-                        .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
+                    val added = (if (com.music.bitchord.data.model.FORK_HOME_UPSTREAM_EXTRAS) feed.shelves.withoutRepeatsOf(existing) else feed.shelves) // fork: YouTube's shelves as sent
+                        .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) || !com.music.bitchord.data.model.FORK_HOME_UPSTREAM_EXTRAS } // fork: || !extras
                     // A page with nothing new signals the feed has looped back on
                     // itself rather than run dry with a token still attached —
                     // treat it the same as exhausted so scrolling can't spin here.
@@ -2142,7 +2200,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     if (added.isNotEmpty()) _home.value = UiState.Success(existing + added)
                 }
             }
-            if (identity == listenerKey()) _homeLoadingMore.value = false
+            if (isCurrentHomeLoad(identity, forkGeneration)) _homeLoadingMore.value = false // fork: was identity == listenerKey()
         }
     }
 
@@ -2538,6 +2596,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     onFailure = { UiState.Error(text(R.string.no_local_audio_found)) },
                 )
             }
+            _librarySongs.value = com.music.bitchord.data.navidrome.NavidromeSearch.withLibrary(_librarySongs.value) // fork: Navidrome songs searchable too
         }
     }
 
@@ -3000,6 +3059,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 R.string.smb_empty,
                 com.music.bitchord.data.smb.SmbRepository::getSongs,
             )
+        com.music.bitchord.data.navidrome.NavidromeSettings.BROWSE_ID -> RemoteLibrary(R.string.navidrome_empty, com.music.bitchord.data.navidrome.NavidromeRepository::getSongsExplained) // fork
         else -> null
     }
 
@@ -3045,6 +3105,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             songs = UiState.Loading,
             type = resolved,
         )
+        com.music.bitchord.ui.components.ForkArtistPictures.fill(viewModelScope, browseId, _detailStack) // fork: a Navidrome artist's picture
         viewModelScope.launch {
             var sections = emptyList<HomeShelf>()
             // Callers that open an artist from a track — the player, the
@@ -3112,6 +3173,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (thumbnailUrl == null) artwork = record?.thumbnailUrl ?: group?.thumbnailUrl
                 if (subtitle.isBlank()) credit = (record?.subtitle ?: group?.subtitle)?.ifBlank { null }
             }
+            com.music.bitchord.data.navidrome.NavidromeAlbums.header(browseId)?.let { artwork = it.cover; credit = it.artist } // fork: the album's cover and artist, not the opening song's
             val state = when {
                 local != null -> local
                 resolved == BrowseType.ARTIST -> {
@@ -3333,6 +3395,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             songs = if (group.songs.isEmpty()) UiState.Error(text(R.string.no_tracks_here)) else UiState.Success(group.songs),
             type = group.type,
         )
+        com.music.bitchord.ui.components.ForkArtistPictures.fill(viewModelScope, group.browseId, _detailStack) // fork: a Navidrome artist's picture
     }
 
     /** Renames an open page in place — a device playlist, whose title is the store's. */
@@ -3377,6 +3440,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         com.music.bitchord.data.spotify.LocalPlaylistStore.getPlaylist(browseId)?.let { playlist ->
             return nonEmpty(playlist.songs) { text(R.string.spotify_import_empty_playlist) }
         }
+        com.music.bitchord.data.navidrome.NavidromePages.pageState(browseId, ::text)?.let { return it } // fork
         remoteLibrary(browseId)?.let { return remoteSongsState(it) }
         LocalGroups.folderOf(browseId)?.let { folderId ->
             // Read off a fresh listing of the folder it came from: a grouping
@@ -4038,6 +4102,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun reloadForAccount() {
         viewModelScope.launch {
             Innertube.ensureSessionScope()
+            com.music.bitchord.data.model.ForkHomeChips.reset() // fork: the old account's chip pick goes
             loadHome()
             loadLibrary()
             loadAccount()
@@ -4080,6 +4145,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _playlistOwned.value = emptyMap()
         ownershipInFlight.clear()
         _songMenu.value = null
+        com.music.bitchord.data.model.ForkHomeChips.reset() // fork: the old account's chip pick goes
         loadHome()
     }
 

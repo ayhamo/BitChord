@@ -156,13 +156,25 @@ object SpotifyCanvas {
         if (disabled()) return null
         if (body == null) {
             Log.w(TAG, "pathfinder search failed, http $code")
+            ForkCanvasLookup.fail("Spotify: pathfinder search http $code") // fork: no answer is not "no clip" (REST may still answer; found wins)
             return null
         }
         val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
-        val firstItem = root?.get("data")?.jsonObject
+        val items = root?.get("data")?.jsonObject // fork: was firstItem; the hits are read through ForkSpotifyMatch first
             ?.get("searchV2")?.jsonObject
             ?.get("tracksV2")?.jsonObject
             ?.get("items")?.jsonArray
+        // fork: the first hit whose own name and artists match, when the answer carries them; it
+        // used to be the first hit whatever it was, reported back under the names asked for, so
+        // `matches()` downstream could never turn a wrong song's Canvas away
+        // (once validated, the hit carries the names asked for, as before, so the strict `matches()`
+        // downstream doesn't turn away a "- Remastered" title or a Deluxe album)
+        com.music.bitchord.fork.ForkSpotifyMatch.pick(items, title, artist, album)?.let { return TrackHit(it.uri, title, artist, album) }
+        if (items != null && com.music.bitchord.fork.ForkSpotifyMatch.carriesNames(items)) { // fork: named hits, none of them this song
+            com.music.bitchord.fork.ForkSpotifyMatch.noteNamedMiss(title, artist)
+            return null
+        }
+        val firstItem = items // fork: the old name for the rest of upstream's code
             ?.firstOrNull()
             ?.jsonObject?.get("item")?.jsonObject
             ?.get("data")?.jsonObject
@@ -180,6 +192,8 @@ object SpotifyCanvas {
     }
 
     private fun searchViaRest(title: String, artist: String, album: String?, token: String): TrackHit? {
+        // fork: Pathfinder already answered with named hits, none of them this song; REST would only 429 or agree
+        if (com.music.bitchord.fork.ForkSpotifyMatch.takeNamedMiss(title, artist)) return null
         if (disabled()) return null
         val query = listOfNotNull(title, artist, album).joinToString(" ")
         val url = SEARCH_URL.toHttpUrl().newBuilder()
@@ -195,6 +209,7 @@ object SpotifyCanvas {
         if (disabled()) return null
         if (body == null) {
             Log.w(TAG, "search request failed, http $code")
+            ForkCanvasLookup.fail("Spotify: search http $code") // fork
             return null
         }
         val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
@@ -214,7 +229,7 @@ object SpotifyCanvas {
             val artists = track["artists"]?.jsonArray
                 ?.mapNotNull { it.jsonObject["name"]?.jsonPrimitive?.contentOrNull }
                 .orEmpty()
-            if (!isMatch(trackTitle, artists, title, artist)) continue
+            if (!com.music.bitchord.fork.ForkSpotifyMatch.restMatches(track, title, artist, album)) continue // fork: the canvas rulebook's match (rule 4.4: words, primary artist, length, album); was isMatch(trackTitle, artists, title, artist)
 
             val uri = track["uri"]?.jsonPrimitive?.contentOrNull ?: continue
             val albumName = track["album"]?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull
@@ -241,7 +256,7 @@ object SpotifyCanvas {
 
         val headers = authHeaders(token)
         if (disabled()) return null
-        val body = canvasGet(url, headers) ?: return null
+        val body = canvasGet(url, headers) ?: return ForkCanvasLookup.failed("Spotify: album search gave no answer") // fork: was `return null`
         if (disabled()) return null
         val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return null
         val items = root["albums"]?.jsonObject?.get("items")?.jsonArray ?: return null
@@ -302,7 +317,7 @@ object SpotifyCanvas {
     }
 
     private fun isMatch(gotName: String, gotArtists: List<String>, wantName: String, wantArtist: String): Boolean {
-        if (gotName.normalizeForMatch() != wantName.normalizeForMatch()) return false
+        if (!titlesMatch(gotName, wantName)) return false // fork: was normalizeForMatch() !=, "" == "" for non-Latin titles
         val wanted = splitArtists(wantArtist)
         val credited = gotArtists.map { it.normalizeForMatch() }.filter { it.isNotBlank() }
         if (wanted.isEmpty() || credited.isEmpty()) return false
@@ -331,7 +346,7 @@ object SpotifyCanvas {
                 // Pathfinder's answer isn't the last word: a video canvas can come back there
                 // in a shape this can't play while canvaz-cache still hands out the plain .cnvs.mp4.
                 Log.d(TAG, "pathfinder: no playable canvas for $trackUri (${answer.detail}); trying canvaz-cache")
-                fetchCanvasViaCanvaz(trackUri, token)
+                ForkCanvasLookup.answered { fetchCanvasViaCanvaz(trackUri, token) } // fork: Pathfinder answered, so canvaz-cache failing is no failure
             }
             is SpotifyCanvasQuery.Answer.Failed -> {
                 Log.w(TAG, "pathfinder canvas query failed (${answer.reason}); trying canvaz-cache")
@@ -362,7 +377,9 @@ object SpotifyCanvas {
 
         val answer = SpotifyCanvasQuery.parse(body)
         // A rebuilt web player retires the old hash: look it up again once.
-        if (answer is SpotifyCanvasQuery.Answer.Failed && answer.staleHash && !isRetry) {
+        if (answer is SpotifyCanvasQuery.Answer.Failed && answer.staleHash && !isRetry &&
+            queryHashes.canvasHash(forceRefresh = true) != hash // fork: only when the look found another hash (it is rate-limited now); the same one would fail again
+        ) {
             return fetchCanvasViaPathfinder(trackUri, token, isRetry = true)
         }
         return answer
@@ -393,7 +410,8 @@ object SpotifyCanvas {
                 }
                 if (response.isSuccessful) response.body?.bytes() else null
             }
-        }.onFailure { Log.w(TAG, "canvaz-cache request threw: ${it.message}") }.getOrNull() ?: return null
+        }.onFailure { Log.w(TAG, "canvaz-cache request threw: ${it.message}") }.getOrNull()
+            ?: return ForkCanvasLookup.failed("Spotify: canvaz-cache gave no answer") // fork: was `?: return null` on the line above
 
         if (disabled()) return null
         // The structured parse first — it can tell this track's own clip apart

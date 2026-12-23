@@ -471,6 +471,7 @@ object ListeningStats {
         return runCatching { json.decodeFromString(StoredBucket.serializer(), file.readText()) }
             .onFailure { Log.w(TAG, "Discarding unreadable listening bucket $key", it) }
             .getOrNull()
+            ?.let { com.music.bitchord.fork.ForkStatsArt.scrub(it, file) { clean -> json.encodeToString(StoredBucket.serializer(), clean) } } // fork: no server login in older covers
     }
 
     // ── Housekeeping ────────────────────────────────────────────────────────
@@ -564,6 +565,7 @@ object ListeningStats {
             }
         }
     }
+    internal suspend fun forkMergeMonths(changes: Map<String, (StoredBucket) -> StoredBucket>): Set<String> = if (!ready) emptySet() else writeLock.withLock { synchronized(lock) { com.music.bitchord.fork.ForkStatsMonths.merge(directory, changes, { k -> open?.takeIf { it.key == k }?.snapshot() ?: read(k) }, { json.encodeToString(StoredBucket.serializer(), it) }) { k, b -> if (open?.key == k) { open = OpenBucket.of(k, b); dirty = true } }.also { version++; cached = null } } } // fork: Spotify plays added to their months only (audit 2026-11-28 #1)
 
     // ── Shapes ──────────────────────────────────────────────────────────────
 

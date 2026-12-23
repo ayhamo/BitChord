@@ -77,6 +77,7 @@ fun ExploreScreen(
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val columns = moodColumns(maxWidth)
+            val fork = rememberForkExplore() // fork: Navidrome, YouTube and Spotify panels
             LazyColumn(
                 state = listState,
                 contentPadding = contentPadding,
@@ -99,7 +100,8 @@ fun ExploreScreen(
                         )
                     }
                 }
-                when (state) {
+                forkPanelsAbove(fork, columns, onCategoryClick) // fork
+                if (!fork.panels || fork.youtubeOpen) when (state) { // fork: was `when (state) {`
                     UiState.Loading -> item { ExploreSkeletonRows(columns) }
                     is UiState.Error -> item {
                         MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
@@ -107,7 +109,8 @@ fun ExploreScreen(
                     is UiState.Success -> {
                         // Moods and genres read as one grid; the server's
                         // grouping only decides the order.
-                        val rows = state.data.flatMap(MoodGenreSection::items)
+                        if (fork.sectionHeadings) forkSectionedMoods(state.data, columns, onCategoryClick) // fork: the PC Search landing's headed sections (ForkExploreLook)
+                        val rows = state.data.takeUnless { fork.sectionHeadings }.orEmpty().flatMap(MoodGenreSection::items) // fork: was state.data.flatMap(...); drawn sectioned above on the PC Search landing
                             .distinctBy { it.browseId to it.params }
                             .chunked(columns)
                         items(rows, key = { row -> row.first().let { "${it.browseId}|${it.params}" } }) { row ->
@@ -115,13 +118,14 @@ fun ExploreScreen(
                         }
                     }
                 }
+                forkPanelsBelow(fork, columns, onCategoryClick) // fork
             }
         }
     }
 }
 
 @Composable
-private fun MoodGenreRow(
+internal fun MoodGenreRow( // fork: internal, was private (ForkExplore)
     row: List<MoodGenre>,
     columns: Int,
     onCategoryClick: (MoodGenre) -> Unit,
@@ -150,6 +154,7 @@ private fun MoodGenreCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (forkOldExploreCards()) return ForkOldMoodGenreCard(item, onClick, modifier) // fork: PC's "Use old Explore cards" (ForkExploreLook)
     MoodGenreSleeve(
         item = item,
         modifier = modifier

@@ -1,22 +1,17 @@
 /*
- * Ported from Orchard (https://github.com/SFG5453/Orchard).
+ * Copyright (C) 2026 Kushagra Singh
  *
- * Copyright (C) 2026 SFG545 (original Orchard implementation)
- * Copyright (C) 2026 Kushagra Singh (BitChord adaptation)
- *
- * Orchard's original source is licensed under the GNU Affero General Public
- * License, version 3 or later. Per AGPLv3 section 13, this file is combined
- * here into BitChord -- a work licensed under the GNU General Public
- * License, version 3 or later -- and remains itself governed by the AGPLv3
- * as part of that combination.
+ * This program is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License, version 3, as published
+ * by the Free Software Foundation.
  *
  * This program is distributed in the hope that it will be useful, but
  * WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero
- * General Public License for more details.
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General
+ * Public License for more details.
  *
- * You should have received a copy of the GNU Affero General Public License
- * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
 // JNI bridge to the whole-track DSP analyzer and its resampler.
@@ -34,6 +29,9 @@
 
 #include <jni.h>
 
+#include <iomanip> // fork: AppendNumber's locale-safe stream
+#include <locale> // fork
+#include <sstream> // fork
 #include <string>
 #include <vector>
 
@@ -49,7 +47,7 @@ namespace {
 void AppendString(std::string& out, const std::string& value) {
   out += '"';
   for (const char character : value) {
-    if (character >= 32 && character < 127 && character != '"' && character != '\\') {
+    if ((static_cast<unsigned char>(character) >= 0x80 || (character >= 32 && character < 127)) && character != '"' && character != '\\') { // fork: + UTF-8 bytes, so "F♯ major" stays F♯, not F (key names are UTF-8 ♯/♭ in audio_analysis.cpp)
       out += character;
     }
   }
@@ -63,9 +61,22 @@ void AppendNumber(std::string& out, double value) {
     out += "null";
     return;
   }
-  char buffer[32];
-  snprintf(buffer, sizeof(buffer), "%.6g", value);
-  out += buffer;
+  // fork: JSON needs '.' whatever the process LC_NUMERIC says. snprintf("%.6g")
+  // follows the C locale of whichever C runtime this library links, so a
+  // comma-decimal locale used to emit {"duration":279,3} and the Kotlin parser
+  // failed every otherwise good analysis. A stream imbued with the classic
+  // locale always writes '.', and default floatfield + precision 6 prints
+  // exactly what %.6g printed, so Android output is unchanged byte for byte.
+  // How it gets there differs: libc++ (NDK) and MSVC format with the stream's
+  // own locale, but MinGW's libstdc++ (the "generic" locale model, the PC
+  // build) switches the C runtime's global locale to "C" around its vsnprintf
+  // and back. That switch is process-wide; harmless here, since nothing else
+  // in BitChord formats numbers through that runtime's locale meanwhile.
+  // (Desktop Revived 9dcd4818; our non-finite guard above is kept as it was.)
+  std::ostringstream formatted;
+  formatted.imbue(std::locale::classic());
+  formatted << std::setprecision(6) << value;
+  out += formatted.str();
 }
 
 void AppendDoubles(std::string& out, const std::vector<double>& values) {

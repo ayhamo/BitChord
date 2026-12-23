@@ -272,6 +272,7 @@ fun LastfmLoginAlert(
     error: String?,
     onSignIn: () -> Unit,
     onDismiss: () -> Unit,
+    forkKey: com.music.bitchord.fork.ForkLastfmKey? = null, // fork: the listener's own key on a build without one (ForkLastfmKey)
 ) {
     AlertScaffold(hazeState = hazeState, onDismiss = onDismiss) {
         Column(
@@ -287,7 +288,7 @@ fun LastfmLoginAlert(
                 textAlign = TextAlign.Center,
             )
             Text(
-                text = error ?: stringResource(
+                text = error ?: if (forkKey?.needed == true && !waiting) com.music.bitchord.fork.FORK_LASTFM_KEY_NOTE else stringResource( // fork: the key note (ForkLastfmKey)
                     if (waiting) R.string.lastfm_waiting_for_approval else R.string.lastfm_login_description,
                 ),
                 modifier = Modifier.padding(top = 4.dp),
@@ -295,12 +296,14 @@ fun LastfmLoginAlert(
                 color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,
             )
+            com.music.bitchord.fork.ForkLastfmKeyFields(forkKey, enabled = !waiting) // fork (ForkLastfmKey)
         }
         AlertRule()
         AlertAction(
             label = stringResource(if (waiting) R.string.lastfm_open_again else R.string.lastfm_continue_in_browser),
             emphasised = true,
             onClick = onSignIn,
+            enabled = forkKey?.ready != false, // fork: no sign-in until the listener's own key is filled in (ForkLastfmKey)
         )
         AlertRule()
         AlertAction(
