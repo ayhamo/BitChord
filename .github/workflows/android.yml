@@ -168,13 +168,13 @@ jobs:
           echo   # the app shows the notes as Markdown: without a blank line these two run together
           echo "Verify: \`gh attestation verify <apk> -R $GITHUB_REPOSITORY\`, or compare with SHA256SUMS.txt."
           echo
-          echo "Upstream release: https://github.com/kushagrasinghx/BitChord/releases/tag/v$VERSION"
+          echo "Upstream release: https://github.com/TeamBitChord/BitChord/releases/tag/v$VERSION"
           echo
           # This fork's changes (phone code only), read before the old release is deleted below.
           bash .github/scripts/fork-changelog.sh fork-v "$VERSION" app shared sharedUi || echo "(No changelog this time: reading it failed.)"
           echo "### Upstream's notes for $VERSION"
           echo
-          gh release view "v$VERSION" -R kushagrasinghx/BitChord --json body -q .body || true
+          gh release view "v$VERSION" -R TeamBitChord/BitChord --json body -q .body | sed '/^- Automix:/d' || true  # the fork keeps its own Automix
         } > notes.md
         # GitHub refuses this token a new tag on a commit whose workflow files differ from main's
         # (HTTP 403 "Resource not accessible by integration"): a run for an older commit, after a

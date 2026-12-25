@@ -1,0 +1,70 @@
+# Fork-only. Every push to a branch other than main: the same tests and builds as android.yml and
+# fork-pc-release.yml, without a key, a tag or a release. A branch that is green here can go to main.
+name: Fork branch check
+
+on:
+  push:
+    branches-ignore: [main, contributors]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  phone-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - &checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - &java
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: gradle
+      - &sdk
+        name: Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-37.0" "platforms;android-36" \
+            "build-tools;35.0.0" "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
+          chmod +x gradlew
+      - name: Tests
+        run: |
+          ./gradlew --no-daemon --continue -Pbitchord.bundleWear=false \
+            :app:testDevDebugUnitTest :shared:jvmTest :sharedUi:jvmTest
+      - &reports
+        name: Test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports-${{ github.job }}
+          path: '**/build/test-results/**/*.xml'
+
+  phone-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - *checkout
+      - *java
+      - *sdk
+      # Unsigned without keystore.properties, but shrunk as the release is.
+      - name: Release APKs, unsigned
+        run: ./gradlew --no-daemon -Pbitchord.bundleWear=false :app:assembleProdRelease
+
+  pc:
+    runs-on: ubuntu-24.04
+    steps:
+      - *checkout
+      - name: PC tests
+        run: docker run --rm -v "$PWD:/work" eclipse-temurin:21-jdk bash /work/docker/pc-test.sh
+      - name: PC zip
+        run: |
+          mkdir -p out
+          docker run --rm -v "$PWD:/work" -v "$PWD/out:/out" eclipse-temurin:21-jdk bash /work/docker/pc-build.sh
+          ls -la out
+      - *reports

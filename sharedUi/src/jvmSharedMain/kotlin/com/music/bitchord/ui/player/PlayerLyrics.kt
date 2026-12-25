@@ -1830,6 +1830,12 @@ internal fun LyricsPanel(
      * read from its top edge leaves most of the screen below the words.
      */
     centerFocus: Boolean = false,
+    /**
+     * Where the sung line's top is held, from the panel's top edge, when it is
+     * not centred. Null for the player's own spacing. The lock screen sets it
+     * to clear the deep fade it lays over the panel's top.
+     */
+    focusTop: Dp? = null,
     modifier: Modifier = Modifier,
 ) {
     val (lines, subLines) = forkMainAndSub(lines, subLines) // fork: "Romanized as main" (lyrics.md §9.2, ForkLyricsView)
@@ -2109,7 +2115,7 @@ internal fun LyricsPanel(
             top = if (centered && LocalForkLyricsChrome.current == null) { // fork: `&& ...`, on the PC's wide player early lines start at the top (Revived 8bea6e29)
                 with(LocalDensity.current) { viewportHeight.toDp() } * 0.5f
             } else {
-                forkLyricListTop(40.dp - GLOW_ROOM) // fork: was 40.dp - GLOW_ROOM; on the PC's lyric pane the first lines start under its title header (ForkWideLyrics.kt)
+                forkLyricListTop((focusTop ?: 40.dp) - GLOW_ROOM) // fork: was without forkLyricListTop; on the PC's lyric pane the first lines start under its title header (ForkWideLyrics.kt)
             },
             bottom = with(LocalDensity.current) { viewportHeight.toDp() } * 0.8f,
             start = PLAYER_GUTTER - GLOW_ROOM,

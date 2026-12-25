@@ -207,6 +207,7 @@ internal object DesktopPlayerSettings : PlayerSettingsSource {
     override val karaokeMix = MutableStateFlow(com.music.bitchord.ui.player.KaraokeMix())
     override val karaokeStatus = MutableStateFlow(com.music.bitchord.ui.player.KaraokeStatus.Off)
     override val karaokeUnsupported = MutableStateFlow(true)
+    override val karaokeVocalsOnly = MutableStateFlow(false)
     override fun setKaraokeEnabled(on: Boolean) = Unit // fork: off on the PC (above)
     override fun setKaraokeLevel(stem: com.music.bitchord.ui.player.KaraokeStem, value: Float) = Unit // fork: off on the PC (above)
     // fork: v1.10's members, off as the PC has no rows for them yet (Best Part button: its row in the canvas settings)
